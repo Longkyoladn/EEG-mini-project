@@ -1,7 +1,7 @@
 """CLI chạy trích xuất thử và chẩn đoán đặc trưng miền thời gian ERP (Giai đoạn 2).
 
 Ví dụ:
-    python scripts/extract_erp_features.py
+    python scripts/training/ML2/extract_erp_features.py
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import pandas as pd
 from scipy import stats
 from sklearn.metrics import roc_auc_score
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 

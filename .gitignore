@@ -56,6 +56,12 @@ results/metrics/dl2/*
 results/metrics/dl2/predictions_*.csv
 results/metrics/dl2/handover_predictions_*.csv
 results/metrics/dl2/xai_loso_cache.npz
+!results/metrics/ml2/
+results/metrics/ml2/*
+!results/metrics/ml2/*.json
+!results/metrics/ml2/ml2_*_summary.csv
+!results/metrics/ml2/erp_feature_stats.csv
+results/metrics/ml2/predictions_*.csv
 
 # ── Model weights / checkpoints ────────────────
 *.pt
