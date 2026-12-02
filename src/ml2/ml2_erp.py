@@ -36,11 +36,13 @@ from src.evaluation.metrics import (
 from src.features.erp_time_features import ERPFeatureExtractor, load_data_geometry
 
 VALID_ML2_MODELS: Tuple[str, ...] = ("svm", "knn", "gnb")
-VALID_PROTOCOLS: Tuple[str, ...] = ("within", "loso")
+VALID_PROTOCOLS: Tuple[str, ...] = ("within", "loso", "cs5")
+VALID_DATA_VARIANTS: Tuple[str, ...] = ("clean", "no_ica")
 
 PROTOCOL_META: Dict[str, Tuple[str, str, str]] = {
     "within": ("within_5fold.json", "within_subject", "within_subject"),
     "loso": ("loso.json", "cross_subject_loso", "cross_subject_loso"),
+    "cs5": ("cross_5fold.json", "cross_subject_5fold", "cross_subject_5fold"),
 }
 
 EXPECTED_TRIAL_UID_SHA256 = (
@@ -263,17 +265,35 @@ def load_protocol_folds(
     splits_dir: Path,
     protocol_alias: str,
     expected_sha256: Optional[str] = None,
+    *,
+    data_variant: str = "clean",
+    subject_ids_override: Optional[Sequence[str]] = None,
 ) -> Tuple[str, List[Dict[str, Any]], str]:
-    """Nạp danh sách các fold từ ``splits/within_5fold.json`` hoặc ``splits/loso.json``."""
+    """Nạp danh sách các fold từ ``splits/{within_5fold,loso,cross_5fold}.json``.
+
+    Với ``protocol_alias == 'cs5'`` và ``data_variant == 'no_ica'``, ánh xạ 100%
+    ranh giới subject ``train_subjects / val_subjects / test_subjects`` của
+    ``cross_5fold.json`` sang ``subject_ids_override`` (``metadata_no_ica.csv``),
+    đảm bảo đối chứng ICA Ablation trùng khớp tuyệt đối với DL2 và không rò rỉ subject.
+    """
     if protocol_alias not in PROTOCOL_META:
         raise ValueError(
             f"protocol không hợp lệ: {protocol_alias!r}. Hợp lệ: {VALID_PROTOCOLS}"
         )
+    if data_variant not in VALID_DATA_VARIANTS:
+        raise ValueError(
+            f"data_variant không hợp lệ: {data_variant!r}. Hợp lệ: {VALID_DATA_VARIANTS}"
+        )
+    if data_variant == "no_ica" and protocol_alias != "cs5":
+        raise ValueError(
+            f"Biến thể 'no_ica' chỉ hỗ trợ cho giao thức ICA ablation 'cs5', nhận {protocol_alias!r}."
+        )
+
     fname, json_key, protocol_name = PROTOCOL_META[protocol_alias]
     payload = json.loads((splits_dir / fname).read_text(encoding="utf-8"))
 
     sha = str(payload["trial_uid_sha256"])
-    if expected_sha256 is not None and sha != expected_sha256:
+    if data_variant == "clean" and expected_sha256 is not None and sha != expected_sha256:
         raise ValueError(
             f"{fname}: trial_uid_sha256 không khớp ({sha} != {expected_sha256})"
         )
@@ -292,7 +312,7 @@ def load_protocol_folds(
                         "test_idx": np.asarray(fold_obj["test_idx"], dtype=np.int64),
                     }
                 )
-    else:
+    elif protocol_alias == "loso":
         for fold_obj in payload[json_key]:
             te_subs = fold_obj["test_subjects"]
             sub_id = str(te_subs[0])
@@ -303,6 +323,57 @@ def load_protocol_folds(
                     "train_idx": np.asarray(fold_obj["train_idx"], dtype=np.int64),
                     "val_idx": np.asarray(fold_obj["val_idx"], dtype=np.int64),
                     "test_idx": np.asarray(fold_obj["test_idx"], dtype=np.int64),
+                }
+            )
+    else:
+        sub_arr: Optional[np.ndarray] = None
+        if data_variant == "no_ica":
+            if subject_ids_override is None:
+                raise ValueError(
+                    "Cần truyền subject_ids_override (từ metadata_no_ica.csv) khi chạy cs5 với data_variant='no_ica'."
+                )
+            sub_arr = np.asarray(subject_ids_override, dtype=str)
+
+        for fold_obj in payload[json_key]:
+            tr_subs = [str(s) for s in fold_obj["train_subjects"]]
+            va_subs = [str(s) for s in fold_obj["val_subjects"]]
+            te_subs = [str(s) for s in fold_obj["test_subjects"]]
+            sub_id = ",".join(te_subs)
+
+            if data_variant == "clean":
+                tr_idx = np.asarray(fold_obj["train_idx"], dtype=np.int64)
+                va_idx = np.asarray(fold_obj["val_idx"], dtype=np.int64)
+                te_idx = np.asarray(fold_obj["test_idx"], dtype=np.int64)
+            else:
+                assert sub_arr is not None
+                if (
+                    (set(tr_subs) & set(va_subs))
+                    or (set(tr_subs) & set(te_subs))
+                    or (set(va_subs) & set(te_subs))
+                ):
+                    raise ValueError(
+                        f"cross_5fold fold {fold_obj['fold']}: phát hiện trùng lặp subject giữa train/val/test."
+                    )
+                tr_idx = np.flatnonzero(np.isin(sub_arr, tr_subs)).astype(np.int64)
+                va_idx = np.flatnonzero(np.isin(sub_arr, va_subs)).astype(np.int64)
+                te_idx = np.flatnonzero(np.isin(sub_arr, te_subs)).astype(np.int64)
+                if tr_idx.size == 0 or va_idx.size == 0 or te_idx.size == 0:
+                    raise ValueError(
+                        f"cs5 no_ica fold {fold_obj['fold']}: tập train/val/test rỗng sau khi ánh xạ subject."
+                    )
+                if tr_idx.size + va_idx.size + te_idx.size != sub_arr.size:
+                    raise ValueError(
+                        f"cs5 no_ica fold {fold_obj['fold']}: tổng số mẫu sau ánh xạ "
+                        f"({tr_idx.size + va_idx.size + te_idx.size}) != tổng mẫu no_ica ({sub_arr.size})."
+                    )
+
+            tasks.append(
+                {
+                    "subject_id": sub_id,
+                    "fold": int(fold_obj["fold"]),
+                    "train_idx": tr_idx,
+                    "val_idx": va_idx,
+                    "test_idx": te_idx,
                 }
             )
     return protocol_name, tasks, sha
@@ -319,28 +390,51 @@ def run_ml2_experiment(
     output_dir: Path,
     feature_set: str,
     channel_preset: str = "core_14",
+    data_variant: str = "clean",
     exp_name: Optional[str] = None,
     n_jobs: int = -1,
     seed: int = 42,
     expected_sha256: Optional[str] = EXPECTED_TRIAL_UID_SHA256,
 ) -> Dict[str, Any]:
-    """Chạy toàn bộ các fold của một cấu hình (model, protocol, feature_set) và lưu kết quả."""
+    """Chạy toàn bộ các fold của một cấu hình (model, protocol, feature_set, data_variant) và lưu kết quả."""
     if model_name not in VALID_ML2_MODELS:
         raise ValueError(f"model_name không hợp lệ: {model_name!r}")
+    if data_variant not in VALID_DATA_VARIANTS:
+        raise ValueError(
+            f"data_variant không hợp lệ: {data_variant!r}. Hợp lệ: {VALID_DATA_VARIANTS}"
+        )
 
     actual_sha = hashlib.sha256(
         "\n".join(meta_df["trial_uid"].astype(str).tolist()).encode("utf-8")
     ).hexdigest()
-    if expected_sha256 is not None and actual_sha != expected_sha256:
-        raise ValueError(
-            f"SHA-256 của metadata.csv không khớp chuẩn nhóm: {actual_sha}"
+    if data_variant == "clean":
+        if expected_sha256 is not None and actual_sha != expected_sha256:
+            raise ValueError(
+                f"SHA-256 của metadata.csv không khớp chuẩn nhóm: {actual_sha}"
+            )
+        protocol_name, fold_tasks, split_sha = load_protocol_folds(
+            splits_dir,
+            protocol_alias,
+            expected_sha256=actual_sha,
+            data_variant="clean",
         )
+        recorded_sha = split_sha
+    else:
+        protocol_name, fold_tasks, split_sha = load_protocol_folds(
+            splits_dir,
+            protocol_alias,
+            expected_sha256=None,
+            data_variant="no_ica",
+            subject_ids_override=meta_df["subject_id"].astype(str).to_numpy(),
+        )
+        recorded_sha = actual_sha
 
-    protocol_name, fold_tasks, split_sha = load_protocol_folds(
-        splits_dir, protocol_alias, expected_sha256=actual_sha
-    )
-
-    resolved_exp = exp_name or f"ml2_{feature_set}_{model_name}_{protocol_alias}"
+    if exp_name:
+        resolved_exp = exp_name
+    elif protocol_alias == "cs5":
+        resolved_exp = f"ml2_{feature_set}_{model_name}_{protocol_alias}_{data_variant}"
+    else:
+        resolved_exp = f"ml2_{feature_set}_{model_name}_{protocol_alias}"
     wall_t0 = time.perf_counter()
 
     parallel_jobs = [
@@ -451,6 +545,8 @@ def run_ml2_experiment(
         "model": model_name,
         "protocol": protocol_alias,
         "protocol_name": protocol_name,
+        "data_variant": data_variant,
+        "source_split_sha256": split_sha,
         "feature_set": feature_set,
         "channel_preset": channel_preset,
         "n_features": int(X_feat.shape[1]),
@@ -464,7 +560,7 @@ def run_ml2_experiment(
     metrics_json_path = save_metrics_json(
         out_path=output_dir / f"metrics_{resolved_exp}.json",
         config=config,
-        trial_uid_sha256=split_sha,
+        trial_uid_sha256=recorded_sha,
         summary=agg["summary"],
         per_fold=per_fold_records,
         per_subject=agg["per_subject"],
@@ -474,6 +570,7 @@ def run_ml2_experiment(
         "exp_name": resolved_exp,
         "model": model_name,
         "protocol": protocol_alias,
+        "data_variant": data_variant,
         "feature_set": feature_set,
         "n_features": int(X_feat.shape[1]),
         "n_folds": len(per_fold_records),
@@ -489,12 +586,38 @@ def extract_features_for_ml2(
     *,
     feature_set: str,
     channel_preset: str = "core_14",
+    data_variant: str = "clean",
     chunk_size: int = 2048,
 ) -> Tuple[np.ndarray, np.ndarray, pd.DataFrame, List[str]]:
-    """Nạp ``X_clean.npy`` và trích xuất ma trận đặc trưng ERP ``float64``."""
-    X_clean = np.load(data_dir / "X_clean.npy", mmap_mode="r")
-    y = np.load(data_dir / "y.npy")
-    meta_df = pd.read_csv(data_dir / "metadata.csv")
+    """Nạp ``X_clean.npy`` (hoặc ``X_no_ica_no_reject.npy``) và trích xuất đặc trưng ERP ``float64``."""
+    if data_variant not in VALID_DATA_VARIANTS:
+        raise ValueError(
+            f"data_variant không hợp lệ: {data_variant!r}. Hợp lệ: {VALID_DATA_VARIANTS}"
+        )
+
+    if data_variant == "clean":
+        X_arr = np.load(data_dir / "X_clean.npy", mmap_mode="r")
+        y = np.load(data_dir / "y.npy")
+        meta_df = pd.read_csv(data_dir / "metadata.csv")
+    else:
+        X_arr = np.load(data_dir / "X_no_ica_no_reject.npy", mmap_mode="r")
+        y = np.load(data_dir / "y_no_ica_no_reject.npy")
+        meta_df = pd.read_csv(data_dir / "metadata_no_ica.csv")
+        sub_npy_path = data_dir / "subject_ids_no_ica_no_reject.npy"
+        if sub_npy_path.exists():
+            sub_npy = np.load(sub_npy_path, allow_pickle=False).astype(str)
+            meta_subs = meta_df["subject_id"].astype(str).to_numpy()
+            if not np.array_equal(sub_npy, meta_subs):
+                raise ValueError(
+                    "subject_ids_no_ica_no_reject.npy không khớp với metadata_no_ica.csv['subject_id']."
+                )
+
+    if len(X_arr) != len(y) or len(X_arr) != len(meta_df):
+        raise ValueError(
+            f"Kích thước dữ liệu ({data_variant}) không đồng nhất: "
+            f"X={len(X_arr)}, y={len(y)}, meta={len(meta_df)}"
+        )
+
     channel_names, times = load_data_geometry(data_dir)
 
     extractor = ERPFeatureExtractor(
@@ -503,7 +626,7 @@ def extract_features_for_ml2(
         channel_preset=channel_preset,
         feature_set=feature_set,
     )
-    X_feat = extractor.transform_chunked(X_clean, chunk_size=chunk_size)
+    X_feat = extractor.transform_chunked(X_arr, chunk_size=chunk_size)
     return X_feat, y, meta_df, extractor.get_feature_names()
 
 
@@ -514,6 +637,7 @@ def format_summary_row(res: Dict[str, Any]) -> Dict[str, Any]:
         "exp_name": res["exp_name"],
         "model": res["model"],
         "protocol": res["protocol"],
+        "data_variant": res.get("data_variant", "clean"),
         "feature_set": res["feature_set"],
         "n_features": res["n_features"],
         "n_folds": res["n_folds"],

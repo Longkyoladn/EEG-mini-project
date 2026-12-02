@@ -1,4 +1,4 @@
-"""Kiểm thử Schema bàn giao Mục 3.5 cho 4 file ML2 trong results/handover_standard/."""
+"""Kiểm thử Schema bàn giao Mục 3.5 cho các file ML2 trong results/handover_standard/ML2/."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from src.evaluation.metrics import compute_binary_metrics
 
-HANDOVER_DIR = Path("results/handover_standard")
+HANDOVER_DIR = Path("results/handover_standard/ML2")
 DATA_DIR = Path("data/processed")
 
 EXPECTED_CSV_COLS = [
@@ -144,3 +144,69 @@ def test_visualization_loaders_compatibility() -> None:
         assert payload["y_true"].shape == (20886,)
         assert payload["y_prob"].shape == (20886,)
         assert payload["subject_id"].shape == (20886,)
+
+
+@pytest.mark.parametrize("prefix", ["ml2_erp_svm_cs5_clean", "ml2_erp_svm_cs5_no_ica"])
+def test_ml2_handover_cs5_per_fold_csv_schema_if_present(prefix: str) -> None:
+    """Xác thực file CS5 CSV (5 folds, đủ 39 subjects) ngay khi được sinh ra."""
+    csv_path = HANDOVER_DIR / f"{prefix}_per_fold.csv"
+    if not csv_path.exists():
+        pytest.skip(f"Chưa chạy bước CS5 để sinh {csv_path}")
+
+    df = pd.read_csv(csv_path)
+    assert list(df.columns) == EXPECTED_CSV_COLS
+    assert len(df) == 5
+    assert list(df["fold"].astype(int)) == [0, 1, 2, 3, 4]
+    assert not df.isna().any().any()
+
+    all_subs = [
+        s.strip()
+        for entry in df["subject_id"].astype(str)
+        for s in entry.split(",")
+        if s.strip()
+    ]
+    assert len(all_subs) == 39 and len(set(all_subs)) == 39
+
+    for col in EXPECTED_CSV_COLS[2:]:
+        vals = df[col].to_numpy(dtype=np.float64)
+        assert np.isfinite(vals).all()
+        assert ((vals >= 0.0) & (vals <= 1.0)).all()
+
+
+def test_ml2_handover_cs5_clean_preds_npz_if_present() -> None:
+    """Xác thực NPZ của cs5_clean khớp 1-1 với metadata.csv và khớp metrics trong CSV."""
+    prefix = "ml2_erp_svm_cs5_clean"
+    npz_path = HANDOVER_DIR / f"{prefix}_preds.npz"
+    csv_path = HANDOVER_DIR / f"{prefix}_per_fold.csv"
+    meta_path = DATA_DIR / "metadata.csv"
+
+    if not npz_path.exists():
+        pytest.skip(f"Chưa chạy bước CS5 để sinh {npz_path}")
+    if not meta_path.exists():
+        pytest.skip("Không tìm thấy data/processed/metadata.csv")
+
+    meta_df = pd.read_csv(meta_path)
+    n_samples = len(meta_df)
+    assert n_samples == 20886
+
+    with np.load(npz_path, allow_pickle=False) as z:
+        assert set(z.files) == EXPECTED_NPZ_KEYS
+        assert np.array_equal(
+            z["trial_uid"].astype(str), meta_df["trial_uid"].astype(str).to_numpy()
+        )
+        assert np.array_equal(
+            z["y_true"].astype(np.int64), meta_df["label"].to_numpy(dtype=np.int64)
+        )
+        fold_df = pd.read_csv(csv_path)
+        sub_arr = z["subject_id"].astype(str)
+        fold_arr = z["fold"]
+        y_true = z["y_true"]
+        y_prob = z["y_prob"].astype(np.float64)
+        for _, row in fold_df.iterrows():
+            sub_set = {s.strip() for s in str(row["subject_id"]).split(",") if s.strip()}
+            fld = int(row["fold"])
+            mask = (fold_arr == fld) & np.isin(sub_arr, list(sub_set))
+            assert set(np.unique(sub_arr[fold_arr == fld]).tolist()) == sub_set
+            m = compute_binary_metrics(y_true[mask], y_prob[mask], threshold=0.5)
+            assert m["roc_auc"] == pytest.approx(float(row["roc_auc"]), abs=1e-9)
+            assert m["pr_auc"] == pytest.approx(float(row["pr_auc"]), abs=1e-9)
