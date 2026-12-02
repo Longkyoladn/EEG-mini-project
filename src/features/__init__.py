@@ -1,5 +1,15 @@
 """Feature contracts shared by classical ML pipelines."""
 
+from src.features.erp_time_features import (
+    BIN_EDGES_S,
+    BINNED_CORE_CHANNELS,
+    CHANNEL_PRESETS,
+    ERP_MEAN_WINDOWS,
+    ERP_PEAK_WINDOWS,
+    VALID_FEATURE_SETS,
+    ERPFeatureExtractor,
+    load_data_geometry,
+)
 from src.features.ml3_features import (
     DEFAULT_TIME_WINDOWS,
     FREQUENCY_BANDS_HZ,
@@ -41,8 +51,14 @@ from src.features.ml3_feature_store import (
 )
 
 __all__ = [
+    "BIN_EDGES_S",
+    "BINNED_CORE_CHANNELS",
+    "CHANNEL_PRESETS",
     "CS5_MAIN_EXPERIMENTS",
     "DEFAULT_TIME_WINDOWS",
+    "ERP_MEAN_WINDOWS",
+    "ERP_PEAK_WINDOWS",
+    "ERPFeatureExtractor",
     "FEATURE_SCENARIO_SPECS",
     "FREQUENCY_BANDS_HZ",
     "FeatureExtractionConfig",
@@ -58,6 +74,7 @@ __all__ = [
     "SubjectEpochs",
     "TemporalFeatureExtractor",
     "TimeWindow",
+    "VALID_FEATURE_SETS",
     "W5_WINDOW_NAMES",
     "W8_WINDOW_NAMES",
     "WaveletConfig",
@@ -70,6 +87,7 @@ __all__ = [
     "extract_subject_features",
     "inspect_feature_store_metadata",
     "is_google_drive_path",
+    "load_data_geometry",
     "load_ml3_feature_dataset",
     "load_processed_feature_source",
     "parse_ml3_feature_name",

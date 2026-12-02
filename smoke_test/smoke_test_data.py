@@ -1,6 +1,6 @@
 """Kiểm thử dữ liệu Lớp 2 (Data Smoke Test) cho bài toán EEG Oddball P300.
 
-Tệp: tests/smoke_test_data.py
+Tệp: smoke_test/smoke_test_data.py
 
 Xác thực bộ dữ liệu Single Source of Truth tại ``data/processed/`` và các tệp
 chia tập cố định tại ``splits/`` trước khi 5 thành viên huấn luyện mô hình.

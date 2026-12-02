@@ -1,7 +1,7 @@
 """Đo chi phí tính toán (Train Time & Single-Trial Inference Latency) cho ML Nhánh 2.
 
 Chạy độc lập, không cần train lại toàn bộ 195/39 folds:
-    python scripts/benchmark_latency_ml2.py
+    python scripts/evaluation/benchmark_latency_ml2.py
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC, LinearSVC
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 

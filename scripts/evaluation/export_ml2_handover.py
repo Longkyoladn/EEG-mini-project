@@ -1,7 +1,14 @@
-"""Adapter xuất 4 file bàn giao chuẩn Schema Mục 3.5 cho ML Nhánh 2 (ml2_erp_svm).
+"""Adapter xuất các file bàn giao chuẩn Schema Mục 3.5 cho ML Nhánh 2 (ml2_erp_svm).
+
+Xuất mặc định vào ``results/handover_standard/ML2/`` (đồng bộ với ``DL2/`` và ``Ml3/``):
+- Bắt buộc: ``within`` (CSV + NPZ), ``loso`` (CSV + NPZ)
+- Tự động bổ sung nếu đã chạy CS5 (hoặc bắt buộc khi truyền ``--include-cs5``):
+  - ``cs5_clean`` (CSV 5 folds + NPZ 20,886 mẫu)
+  - ``cs5_no_ica`` (CSV 5 folds — đồng bộ 100% quy ước của DL2)
 
 Chạy độc lập, không train lại mô hình:
-    python scripts/export_ml2_handover.py
+    python scripts/evaluation/export_ml2_handover.py
+    python scripts/evaluation/export_ml2_handover.py --include-cs5
 """
 
 from __future__ import annotations
@@ -16,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(_PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(_PROJECT_ROOT))
 
@@ -46,10 +53,15 @@ METRIC_COLS: List[str] = [
     "specificity",
 ]
 
-# (output_prefix, source_metrics_json, expected_rows)
-PER_FOLD_SPECS: List[Tuple[str, str, int]] = [
-    ("ml2_erp_svm_within", "metrics_ml2_erp_svm_within.json", 195),
-    ("ml2_erp_svm_loso", "metrics_ml2_erp_svm_loso.json", 39),
+# (output_prefix, source_metrics_json, expected_rows, verify_clean_sha)
+PER_FOLD_SPECS: List[Tuple[str, str, int, bool]] = [
+    ("ml2_erp_svm_within", "metrics_ml2_erp_svm_within.json", 195, True),
+    ("ml2_erp_svm_loso", "metrics_ml2_erp_svm_loso.json", 39, True),
+]
+
+OPTIONAL_CS5_PER_FOLD_SPECS: List[Tuple[str, str, int, bool]] = [
+    ("ml2_erp_svm_cs5_clean", "metrics_ml2_erp_svm_cs5_clean.json", 5, True),
+    ("ml2_erp_svm_cs5_no_ica", "metrics_ml2_erp_svm_cs5_no_ica.json", 5, False),
 ]
 
 # (output_prefix, source_predictions_csv)
@@ -58,27 +70,66 @@ PREDS_SPECS: List[Tuple[str, str]] = [
     ("ml2_erp_svm_loso", "predictions_ml2_erp_svm_loso.csv"),
 ]
 
+# Đồng bộ DL2: cs5_clean xuất cả CSV + NPZ (20,886 mẫu khớp metadata.csv);
+# cs5_no_ica chỉ xuất CSV 5 folds (22,477 mẫu khác kích thước metadata.csv chuẩn).
+OPTIONAL_CS5_PREDS_SPECS: List[Tuple[str, str]] = [
+    ("ml2_erp_svm_cs5_clean", "predictions_ml2_erp_svm_cs5_clean.csv"),
+]
+
 
 def _compute_trial_uid_sha256(trial_uids: Sequence[str]) -> str:
     payload = "\n".join(trial_uids).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
 
-def export_per_fold_csvs(metrics_dir: Path, handover_dir: Path) -> List[Path]:
+def _select_active_per_fold_specs(
+    metrics_dir: Path, *, require_cs5: bool = False
+) -> List[Tuple[str, str, int, bool]]:
+    specs = list(PER_FOLD_SPECS)
+    for spec in OPTIONAL_CS5_PER_FOLD_SPECS:
+        src_path = metrics_dir / spec[1]
+        if require_cs5 or src_path.exists():
+            specs.append(spec)
+    return specs
+
+
+def _select_active_preds_specs(
+    metrics_dir: Path, *, require_cs5: bool = False
+) -> List[Tuple[str, str]]:
+    specs = list(PREDS_SPECS)
+    for spec in OPTIONAL_CS5_PREDS_SPECS:
+        src_path = metrics_dir / spec[1]
+        if require_cs5 or src_path.exists():
+            specs.append(spec)
+    return specs
+
+
+def export_per_fold_csvs(
+    metrics_dir: Path,
+    handover_dir: Path,
+    *,
+    require_cs5: bool = False,
+    expected_clean_sha: Optional[str] = EXPECTED_TRIAL_UID_SHA256,
+) -> List[Path]:
     """Xuất các file `ml2_erp_svm_{setting}_per_fold.csv` chuẩn 8 cột."""
     handover_dir.mkdir(parents=True, exist_ok=True)
     exported: List[Path] = []
+    active_specs = _select_active_per_fold_specs(metrics_dir, require_cs5=require_cs5)
 
-    for prefix, src_name, expected_rows in PER_FOLD_SPECS:
+    for prefix, src_name, expected_rows, verify_clean_sha in active_specs:
         src_path = metrics_dir / src_name
         if not src_path.exists():
             raise FileNotFoundError(f"Thiếu file metrics nguồn: {src_path}")
 
         payload = json.loads(src_path.read_text(encoding="utf-8"))
-        if str(payload.get("trial_uid_sha256")) != EXPECTED_TRIAL_UID_SHA256:
+        if (
+            verify_clean_sha
+            and expected_clean_sha is not None
+            and str(payload.get("trial_uid_sha256")) != expected_clean_sha
+        ):
             raise ValueError(
                 f"{src_name}: trial_uid_sha256 không khớp chuẩn nhóm "
-                f"({payload.get('trial_uid_sha256')} != {EXPECTED_TRIAL_UID_SHA256})"
+                f"({payload.get('trial_uid_sha256')} != {expected_clean_sha})"
             )
 
         per_fold = payload.get("per_fold", [])
@@ -131,6 +182,9 @@ def export_preds_npzs(
     data_dir: Path,
     metrics_dir: Path,
     handover_dir: Path,
+    *,
+    require_cs5: bool = False,
+    expected_clean_sha: Optional[str] = EXPECTED_TRIAL_UID_SHA256,
 ) -> List[Path]:
     """Xuất các file `ml2_erp_svm_{setting}_preds.npz` căn chỉnh 1-1 với metadata.csv."""
     meta_path = data_dir / "metadata.csv"
@@ -147,15 +201,16 @@ def export_preds_npzs(
     if not meta_df["trial_uid"].is_unique:
         raise ValueError("metadata.csv có trial_uid trùng lặp")
     actual_sha = _compute_trial_uid_sha256(meta_uids.tolist())
-    if actual_sha != EXPECTED_TRIAL_UID_SHA256:
+    if expected_clean_sha is not None and actual_sha != expected_clean_sha:
         raise ValueError(
-            f"metadata.csv SHA-256 không khớp ({actual_sha} != {EXPECTED_TRIAL_UID_SHA256})"
+            f"metadata.csv SHA-256 không khớp ({actual_sha} != {expected_clean_sha})"
         )
 
     handover_dir.mkdir(parents=True, exist_ok=True)
     exported: List[Path] = []
+    active_specs = _select_active_preds_specs(metrics_dir, require_cs5=require_cs5)
 
-    for prefix, src_name in PREDS_SPECS:
+    for prefix, src_name in active_specs:
         src_path = metrics_dir / src_name
         if not src_path.exists():
             raise FileNotFoundError(f"Thiếu file predictions nguồn: {src_path}")
@@ -222,10 +277,15 @@ def export_preds_npzs(
 
 def verify_csv_npz_consistency(handover_dir: Path) -> None:
     """Đối chiếu lại metrics tính từ file .npz phải khớp 1-1 với file _per_fold.csv."""
-    for prefix, _, _ in PER_FOLD_SPECS:
+    prefixes_to_check = [prefix for prefix, _ in PREDS_SPECS]
+    for prefix, _ in OPTIONAL_CS5_PREDS_SPECS:
+        if (handover_dir / f"{prefix}_preds.npz").exists():
+            prefixes_to_check.append(prefix)
+
+    for prefix in prefixes_to_check:
         csv_df = pd.read_csv(handover_dir / f"{prefix}_per_fold.csv")
         with np.load(handover_dir / f"{prefix}_preds.npz", allow_pickle=False) as z:
-            sub_arr = z["subject_id"]
+            sub_arr = z["subject_id"].astype(str)
             fold_arr = z["fold"]
             y_true = z["y_true"]
             y_prob = z["y_prob"]
@@ -234,7 +294,18 @@ def verify_csv_npz_consistency(handover_dir: Path) -> None:
         for _, row in csv_df.iterrows():
             sub = str(row["subject_id"])
             fld = int(row["fold"])
-            mask = (sub_arr == sub) & (fold_arr == fld)
+            if "," in sub:
+                sub_set = {s.strip() for s in sub.split(",") if s.strip()}
+                fold_mask = fold_arr == fld
+                actual_subs = set(np.unique(sub_arr[fold_mask]).tolist())
+                if actual_subs != sub_set:
+                    raise ValueError(
+                        f"{prefix} fold={fld}: danh sách subject trong .npz ({sorted(actual_subs)}) "
+                        f"không khớp CSV ({sorted(sub_set)})"
+                    )
+                mask = fold_mask & np.isin(sub_arr, list(sub_set))
+            else:
+                mask = (sub_arr == sub) & (fold_arr == fld)
             if not mask.any():
                 raise ValueError(f"{prefix}: không tìm thấy mẫu cho ({sub}, fold={fld}) trong .npz")
 
@@ -263,20 +334,29 @@ def verify_csv_npz_consistency(handover_dir: Path) -> None:
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Xuất 4 file bàn giao chuẩn Đề cương Mục 3.5 cho ML Nhánh 2 (ml2_erp_svm)."
+        description="Xuất các file bàn giao chuẩn Đề cương Mục 3.5 cho ML Nhánh 2 (ml2_erp_svm)."
     )
     parser.add_argument("--data-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--metrics-dir", type=Path, default=Path("results/metrics/ml2"))
     parser.add_argument(
-        "--handover-dir", type=Path, default=Path("results/handover_standard")
+        "--handover-dir", type=Path, default=Path("results/handover_standard/ML2")
+    )
+    parser.add_argument(
+        "--include-cs5",
+        action="store_true",
+        help="Bắt buộc xuất thêm cs5_clean (CSV + NPZ) và cs5_no_ica (CSV); báo lỗi nếu thiếu file nguồn.",
     )
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_arg_parser().parse_args(argv)
-    export_per_fold_csvs(args.metrics_dir, args.handover_dir)
-    export_preds_npzs(args.data_dir, args.metrics_dir, args.handover_dir)
+    export_per_fold_csvs(
+        args.metrics_dir, args.handover_dir, require_cs5=args.include_cs5
+    )
+    export_preds_npzs(
+        args.data_dir, args.metrics_dir, args.handover_dir, require_cs5=args.include_cs5
+    )
     verify_csv_npz_consistency(args.handover_dir)
     return 0
 
