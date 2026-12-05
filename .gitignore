@@ -43,6 +43,8 @@ results/checkpoints/*
 !results/metrics/dl2/
 results/metrics/dl2/*
 !results/metrics/dl2/*.json
+!results/metrics/dl2/defense_toolkit/
+!results/metrics/dl2/defense_toolkit/*.json
 !results/metrics/dl2/handover_per_subject_summary_dl2.csv
 results/metrics/dl2/predictions_*.csv
 results/metrics/dl2/handover_predictions_*.csv
