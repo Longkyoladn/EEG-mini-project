@@ -1,0 +1,63 @@
+{
+  "overall_pass": true,
+  "layer1_splits_and_sha256": {
+    "pass": true,
+    "protocols": {
+      "cross_subject_loso": {
+        "n_folds_audited": 39,
+        "expected_folds": 39,
+        "trial_disjoint_failures": 0,
+        "subject_disjoint_failures": 0,
+        "pass": true
+      },
+      "cross_subject_5fold": {
+        "n_folds_audited": 5,
+        "expected_folds": 5,
+        "trial_disjoint_failures": 0,
+        "subject_disjoint_failures": 0,
+        "pass": true
+      },
+      "within_subject": {
+        "n_folds_audited": 195,
+        "expected_folds": 195,
+        "trial_disjoint_failures": 0,
+        "subject_disjoint_failures": 0,
+        "pass": true
+      }
+    },
+    "sha256_lock": {
+      "metadata_trial_uid_sha256": "7c5ce364eec45fc9c7d2ac3a2fc5d5723fd961b5953d9653cf403acda19eb524",
+      "splits_json_match": true,
+      "metrics_dl2_loso_p300_atcnet.json": true,
+      "metrics_dl2_cs5_p300_atcnet_clean.json": true,
+      "metrics_dl2_ws_p300_atcnet.json": true
+    }
+  },
+  "layer2_train_only_scaler_39_loso": {
+    "pass": true,
+    "n_checkpoints_audited": 39,
+    "max_abs_diff_vs_train": 0.0,
+    "min_abs_diff_vs_train_val": 0.19929852974527584,
+    "min_abs_diff_vs_train_test": 0.08432538816274615,
+    "n_passed": 39
+  },
+  "layer3_val_only_threshold_39_loso": {
+    "pass": true,
+    "n_checkpoints_audited": 39,
+    "max_abs_thr_diff": 0.0,
+    "max_abs_thr_diff_cpu_f64": 1.2283027172113603e-06,
+    "max_test_prob_diff": 1.1102230246251565e-16,
+    "n_passed": 39,
+    "note": "Reproduced using trainer_dl2.py GPU-resident float32 scaling (exact 0.0 diff). Under CPU float64 ChannelStandardScaler.transform(), 2 folds (sub-06, sub-29) show a 1-ULP (~1.24e-6) quantile shift in find_optimal_threshold."
+  },
+  "layer4_preprocessing_isolation": {
+    "pass": true,
+    "checks": {
+      "process_single_subject_takes_single_vhdr": true,
+      "bad_channel_detection_label_free": true,
+      "ica_fit_uses_unlabeled_continuous_raw": true,
+      "metadata_39_disjoint_subjects": true,
+      "total_clean_trials": 20886
+    }
+  }
+}

@@ -3,18 +3,32 @@
 - **Dataset**: `The Nencki-Symfonia EEG/ERP dataset` (`doi:10.18112/openneuro.ds004621.v1.0.4`)
 - **Tác vụ**: Visual 3-Stimulus Oddball (`task-oddball`, sóng P300, phân loại Single-trial `Frequent` vs `Target`)
 - **Thư mục nguồn (READ-ONLY)**: `D:\EEG-mini-project\data\raw\oddball_data`
-- **Thời điểm chạy audit**: `2026-11-20 02:24:49`
-- **Tổng dung lượng trên đĩa**: `27.19 GB` (`42/42` subjects, `210` files task-oddball + `7` files metadata gốc)
+- **Thời điểm chạy audit (Raw BIDS)**: `2026-11-20 02:24:49`
+- **Updated (Post-Preprocessing V2.5 & RQ3 Audit)**: `2026-11-27` — Pipeline V2.5 commit `8bab9f1` (byte-identical to `26a5863`, `git diff = 0`), processed artifacts generated `2026-11-20 04:34:31`, `trial_uid_sha256 = 7c5ce364eec45fc9c7d2ac3a2fc5d5723fd961b5953d9653cf403acda19eb524`.
+- **Tổng dung lượng trên đĩa (Raw)**: `27.19 GB` (`42/42` subjects, `210` files task-oddball + `7` files metadata gốc)
 
 > [!CAUTION]
-> **TÓM TẮT CÁC BẪY KỸ THUẬT LỚN NHẤT (RED FLAGS) CẦN XỬ LÝ NGAY TRƯỚC KHI PREPROCESSING:**
+> **TÓM TẮT CÁC BẪY KỸ THUẬT TRÊN DỮ LIỆU THÔ (RAW DATASET TRAPS FOUND TRƯỚC KHI CHẠY V2.5):**
 > 1. **3 subjects hiểu sai luật hành vi (`sub-02, sub-14, sub-17`) + 8 subjects Hit Rate thấp (`< 90%`)**: `sub-02, sub-14, sub-17` bấm nút cho cả Distractor (`S  7`) với tỷ lệ False Alarm là `98.77%`, `97.53%`, `76.54%` (trùng bài báo Dzianok et al., 2022 - Table 5) -> **bắt buộc loại**. Ngoài ra, có `8` subjects khác có `Hit Rate < 90%` (thấp nhất là `sub-07`: `60.49%`, `sub-01`: `76.54%`, `sub-25`: `77.78%`, `sub-10`: `82.72%`).
-> 2. **Bẫy 127 vs 128 kênh & Lỗi nhiễm Average Reference từ `O9/O10`**: File raw chỉ có **127 kênh EEG** (`FCz` là tham chiếu phần cứng). Trong 127 kênh có **4 kênh không khớp `standard_1005`/`colin27_1005`**: `TP9 LEFT EAR`, `TP10 RIGHT EAR`, `O9`, `O10`. Trong chuẩn `1005` của MNE, `O9` và `O10` là **`I1`** và **`I2`** (sai khác tọa độ `0.000 m`). Vì `src/preprocessing/pipeline.py` chưa map `O9/O10 -> I1/I2`, các kênh đang nhiễu nặng như `O10` của `sub-16` (`7,212 µV`) và `sub-41` (`7,961 µV`) bị bỏ qua khỏi khâu phát hiện/nội suy kênh xấu và **lọt thẳng vào Average Reference làm ô nhiễm toàn bộ 127 kênh**!
+> 2. **Bẫy 127 vs 128 kênh & Lỗi nhiễm Average Reference từ `O9/O10`**: File raw chỉ có **127 kênh EEG** (`FCz` là tham chiếu phần cứng). Trong 127 kênh có **4 kênh không khớp `standard_1005`/`colin27_1005`**: `TP9 LEFT EAR`, `TP10 RIGHT EAR`, `O9`, `O10`. Trong chuẩn `1005` của MNE, `O9` và `O10` là **`I1`** và **`I2`** (sai khác tọa độ `0.000 m`). Ở phiên bản pipeline cũ (chưa map `O9/O10 -> I1/I2`), các kênh đang nhiễu nặng như `O10` của `sub-16` (`7,212 µV`) và `sub-41` (`7,961 µV`) có nguy cơ bị bỏ qua khỏi khâu phát hiện/nội suy kênh xấu và **lọt thẳng vào Average Reference làm ô nhiễm toàn bộ 127 kênh**. *(Đã được khắc phục hoàn toàn trong V2.5 — xem bảng trạng thái ngay dưới đây).*
 > 3. **Bẫy rút mũ / bão hòa cuối file trên `sub-08` (và jump cuối file ở `sub-35`)**: `sub-08` kết thúc task ở `1278.6s`, nhưng máy vẫn ghi tiếp tới `1694.9s`; tại `~1446.2s` tín hiệu nhảy lên bão hòa **`820,810.9 µV`** làm `median_std` toàn file tăng vọt lên **`291,895.27 µV`** (gấp >1000x bình thường!). Nếu không `crop()` về cửa sổ task trước khi chạy `filter(0.5, 40)` và `ICA`, toàn bộ dữ liệu `sub-08` bị phá hỏng (`filtered median_std = 3,080.82 µV`); sau `crop()` về `[2.1s, 1283.6s]`, tín hiệu sạch chuẩn `9.82 µV`!
 > 4. **Đảo thứ tự kênh giữa các subjects**: Có **3/42 subjects** (`sub-13, sub-41, sub-42`) bị hoán đổi thứ tự kênh trong `.vhdr` so với `sub-01`. Nối trực tiếp mảng NumPy mà không gọi `raw.reorder_channels()` sẽ làm sai lệch không gian điện cực.
 > 5. **Bẫy mã hóa `_channels.tsv` (`Latin-1`) & thiếu cột `status`**: Toàn bộ 42 file `_channels.tsv` dùng byte `0xb5` (`µV`) chuẩn Latin-1 (đọc bằng UTF-8 sẽ văng `UnicodeDecodeError`), và không có cột `status` đánh dấu kênh `bad` sẵn.
 > 6. **Marker `boundary` ẩn trong `_events.tsv` & giải mã `sub-38`**: **5 subjects (`sub-15, sub-23, sub-24, sub-37, sub-38`)** bị ngắt/khởi động lại trong lúc ghi (`New Segment` + `boundary` trong `.vmrk` bị ẩn khỏi `_events.tsv`). Riêng **`sub-38` KHÔNG hề thiếu file** — đọc bình thường bằng MNE (`1,512,740` mẫu), có `2` marker `boundary` và chứa **`775` stimuli**.
 > 7. **Cảnh báo XAI (RQ3 - Motor Confound)**: **`75.25%`** số trial `Target Hit` (trên 39 subjects sạch) có Reaction Time bấm phím ngón giữa tay phải rơi đúng vào cửa sổ P300 **`300–600 ms`**! Nếu model học vào điện thế vận động bên vỏ não trái (`C3`, `CP3`, `CCP3h`) thay vì sóng P300 vùng đỉnh (`Pz`, `CPz`), kết quả XAI sẽ bị nhiễm confound vận động.
+
+> [!NOTE]
+> **Trạng thái Xử lý (Đã kiểm chứng trên Pipeline V2.5 — commit `8bab9f1`)**
+>
+> | # | Bẫy Raw Audit | Triển khai Đã Kiểm chứng (`src/preprocessing/pipeline.py`) | Bằng chứng Trên Đĩa (`preprocessing_qc_summary.csv`, `preprocessing.log`, RQ3) |
+> | :-: | :--- | :--- | :--- |
+> | 1 | Loại hành vi `sub-02, 14, 17` | `EXCLUDE_SUBJECTS = {"sub-02", "sub-14", "sub-17"}` (`L48`) | Còn đúng **39 subjects sạch** (`22,477` behaviorally clean → **`20,886`** post-ICA clean; `test_data_contract.py` xác nhận disjoint). |
+> | 2 | `O9/O10` & Average Reference | `CHANNEL_ALIASES = {"TP9 LEFT EAR": "TP9", "TP10 RIGHT EAR": "TP10", "O9": "I1", "O10": "I2"}` (`L50–L55`) chạy **trước** `set_montage("colin27_1005", on_missing="raise")` (`L490–L495`), `detect_and_handle_bad_channels` (`L724–L730`) & `interpolate_bads()` (`L733`) **trước** `set_eeg_reference("average")` (`L788`). | `sub-16` bắt `NOISY channel: I2 (std=7312.9 µV, z=33.30)` và nội suy `['FCC5h', 'I2', 'OI2h']` (`kept=523/577`, `drop=9.36%`); `sub-41` nội suy `I2` (`kept=572/577`, `drop=0.87%`). |
+> | 3 | Tail saturation (`sub-08`, `sub-35`) | `raw.crop([first_stim - 5s, last_stim + 5s])` (`CROP_PAD_SEC=5.0`, `L696–L699`) chạy ở Bước 3 **trước** phát hiện kênh xấu, lọc và ICA. | `sub-08` giữ `545/565` (`drop=3.54%`); `sub-35` crop `[1.64s, 1283.43s]` giữ `576/577` (`drop=0.17%`). |
+> | 4 | Đảo thứ tự kênh (`sub-13, 41, 42`) | `raw.reorder_channels(reference_channel_order)` khóa 3 lần (`L721, L789, L891`) + kiểm tra `RuntimeError` trên `epochs_clean.ch_names` (`L911–L912`). | Toàn bộ 39 subjects trong `X_clean.npy` khớp 100% thứ tự `channel_names.json` (`127` kênh). |
+> | 5 | `_channels.tsv` Latin-1 & bad channels | `validate_channels_tsv` đọc `encoding='latin1'` (`L270`); tự động phát hiện kênh phẳng (`std < 1e-7 V`) & nhiễu (`MAD z > 5.0`, `L514–L558`). | `0` lỗi encoding; toàn bộ kênh xấu được phát hiện và nội suy tự động cho 39/39 subjects. |
+> | 6 | `.vmrk` `boundary` (`sub-15, 23, 24, 37, 38`) | `normalize_boundary_annotations` (`L283–L323`) đổi thành `BAD boundary`; chèn `__BOUNDARY__` vào bộ lọc hành vi (`L358–L359`); `reject_by_annotation=True` trong `ica.fit` (`L839`) và `mne.Epochs` (`L811, L905`). | `annotation_rejected = 0`, `boundary_rejected = 0` trên cả 5 ca: `sub-15 (574/578)`, `sub-23 (580/599)`, `sub-24 (563/569)`, `sub-37 (418/572)`, `sub-38 (646/678)`. |
+> | 7 | Motor Confound (`75.25%` RT `300–600 ms`) | Đã kiểm chứng thực nghiệm qua RQ3 XAI trên 39 folds LOSO (`reports/STEP6_XAI_RQ3_REPORT.md`). | `Motor Laterality = +0.2183 ± 0.1035` (`p = 3.64e-12`), `P300 / Left_Motor = 0.90 ± 0.21×` (`p = 3.02e-04`) → thúc đẩy quy tắc **Control `Distractor CR`** (Mục 4.4). |
 
 ## 1. Cấu trúc BIDS & Tóm tắt Metadata gốc
 
@@ -91,7 +105,7 @@
     2. `TP10 RIGHT EAR` → đổi thành **`TP10`** (khớp `1005`).
     3. `O9` → trong `standard_1005`/`colin27_1005` của MNE tên chuẩn là **`I1`** (kiểm chứng tọa độ 3D của `O9` trong `standard_1020` và `I1` trong `standard_1005` sai khác = **`0.000000 m`** — trùng khít tuyệt đối!).
     4. `O10` → trong `standard_1005`/`colin27_1005` của MNE tên chuẩn là **`I2`** (sai khác tọa độ = **`0.000000 m`**).
-  - Sau khi áp dụng đủ 4 alias trên: **`127 / 127` kênh (100%)** có đầy đủ tọa độ 3D (`unmatched = []`). *(Khuyến nghị sửa ngay `CHANNEL_ALIASES` trong `src/preprocessing/pipeline.py` dòng 105–108 để bổ sung `'O9': 'I1'` và `'O10': 'I2'`).*
+  - Sau khi áp dụng đủ 4 alias trên: **`127 / 127` kênh (100%)** có đầy đủ tọa độ 3D (`unmatched = []`). *(Đã xử lý triệt để trong Pipeline V2.5 tại `src/preprocessing/pipeline.py` L50–L55 & L490–L495 với `colin27_1005` và `on_missing='raise'`.)*
 
 ### 3.3. Kiểm tra Tín hiệu Lỗi (NaN, Inf, Flatline, Noisy Channels, Saturation) trên toàn 42 Subjects
 - **Giá trị `NaN` / `Inf`**: `NaN` = `0/42` subjects, `Inf` = `0/42` subjects (toàn bộ 42 file sạch tuyệt đối NaN/Inf).
@@ -100,7 +114,7 @@
   - Trong cửa sổ task thực tế (`[first_stim - 2s, last_stim + 2s]`): `task_median_std_uv` dao động từ `108.6 µV` (`sub-22`) đến `972.1 µV` (`sub-32`).
   - **Bẫy rút mũ / bão hòa cuối file (`sub-08`)**: Trên toàn file `sub-08`, `median_std_uv = 291,895.27 µV` (`max_abs = 820,810.9 µV`), gấp >1000 lần mức trong cửa sổ task (`task_median_std_uv = 200.85 µV`) do sau khi task kết thúc ở `1278.6s`, tín hiệu nhảy step khổng lồ tại `1446.21s` rồi phẳng lì đến `1694.9s`. Kiểm chứng với MNE: nếu chạy `raw.filter(0.5, 40)` không `crop()`, `sub-08` bị ringing hỏng nặng (`filtered median_std = 3,080.82 µV`); sau khi `raw.crop()` theo cửa sổ task `[2.1s, 1283.6s]`, `filtered median_std` trở về **`9.82 µV`** (hoàn toàn sạch!). Ngoài ra `sub-35` cũng có jump cuối file (`5,467.5 µV` tại `1378.47s`, sau `last_stim = 1278.4s`).
   - **Làm rõ trường hợp `sub-32`**: `sub-32` có `median_std_uv = 1025.04 µV` trên tín hiệu thô (cao hơn đa số các subject khác ~200–350 µV do DC drift/trở kháng cao toàn đầu), nhưng có `0` kênh vượt ngưỡng MAD z-score > 5.0 và sau bandpass `0.5–40 Hz` đạt `median_std = 12.44 µV`.
-- **Nguy cơ kênh `O9`/`O10` nhiễm vào Average Reference**: Có `3` subjects có kênh `O9` hoặc `O10` bị nhiễu rất nặng trên raw (`sub-16, sub-17, sub-41` — ví dụ `sub-41` có `O10 = 7,960.97 µV`, `sub-16` có `O10 = 7,212.39 µV`, `sub-17` có `O9 = 1,672.49 µV`). Do chưa map `O9->I1` và `O10->I2`, pipeline cũ bỏ qua phát hiện bad channel trên 2 kênh này khiến nhiễu cực lớn bị cộng vào Average Reference!
+- **Nguy cơ kênh `O9`/`O10` nhiễm vào Average Reference (Bẫy raw đã được giải quyết ở V2.5)**: Có `3` subjects có kênh `O9` hoặc `O10` bị nhiễu rất nặng trên raw (`sub-16, sub-17, sub-41` — ví dụ `sub-41` có `O10 = 7,960.97 µV`, `sub-16` có `O10 = 7,212.39 µV`, `sub-17` có `O9 = 1,672.49 µV`). Ở bản pipeline cũ trước khi map `O9->I1` và `O10->I2`, 2 kênh này có nguy cơ lọt vào Average Reference; trong **Pipeline V2.5**, `sub-17` đã bị loại theo quy tắc hành vi, còn **`sub-16` và `sub-41` đều đã được phát hiện & nội suy `I2` thành công trước khi đặt Average Reference** (`sub-16`: `I2 std=7312.9 µV, z=33.30`; `sub-41`: nội suy `I2`).
 - **Top subjects có nhiều kênh nhiễu (`MAD z-score > 5.0` trên tín hiệu thô)**:
   - `sub-18`: `8` kênh noisy (`Fp1(1667.03uV/z=11.69);Fp2(1524.38uV/z=10.58);AF7(1296.24uV/z=8.81);F6(820.01uV/z=5.1);AF8(1414.07uV/z=9.72);AFF1h(4421.65uV/z=33.14);AFF6h(830.09uV/z=5.18);AFp2(7801.35uV/z=59.45)`), `task_median_std = 161.56 µV`, `max_ptp = 19274.0 µV` (`Fp2`).
   - `sub-17`: `8` kênh noisy (`Fz(1573.65uV/z=7.39);CP1(1226.05uV/z=5.47);AF3(1767.99uV/z=8.46);PO7(1264.23uV/z=5.68);AF4(1370.57uV/z=6.27);O9(1672.49uV/z=7.94);FFC6h(1166.58uV/z=5.14);AFp1(1470.98uV/z=6.82)`), `task_median_std = 227.23 µV`, `max_ptp = 6323.0 µV` (`AF3`).
@@ -132,8 +146,14 @@
 
 | Tập đối tượng | Frequent Raw (`S  5`) | Target Raw (`S  6`) | Distractor Raw (`S  7`) | Frequent Clean (CR) | Target Clean (Hit) | Tổng Epoch Sạch | Tỷ lệ `Frequent : Target` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **Toàn bộ 42 subjects** | 21,018 | 3,422 | 3,425 | **20,935** | **3,245** | **24,180** | **6.45 : 1** |
-| **39 subjects sạch hành vi** *(loại `sub-02, 14, 17`)* | 19,524 | 3,179 | 3,182 | **19,475** | **3,002** | **22,477** | **6.49 : 1** |
+| **Toàn bộ 42 subjects (Behaviorally Clean, Pre-ICA)** | 21,018 | 3,422 | 3,425 | **20,935** | **3,245** | **24,180** | **6.45 : 1** |
+| **39 subjects sạch hành vi (Pre-ICA / `no_ica_no_reject`)** *(loại `sub-02, 14, 17`)* | 19,524 | 3,179 | 3,182 | **19,475** | **3,002** | **22,477** | **6.49 : 1** |
+| **39 subjects sạch cuối cùng (Post-ICA + Reject `150 µV`, `X_clean.npy`)** | 19,524 | 3,179 | 3,182 | **18,036** | **2,850** | **20,886** | **6.33 : 1** |
+
+- **Đối soát trên đĩa (`data/processed/preprocessing_qc_summary.csv`, `metadata.csv`, `metadata_no_ica.csv`)**:
+  - **Nhánh đối chứng (`X_no_ica_no_reject.npy`)**: `39` subjects, **`22,477` epochs** (`19,475 Frequent`, `3,002 Target`, tỷ lệ `6.49 : 1`).
+  - **Nhánh sạch chính thức (`X_clean.npy`)**: `39` subjects, **`20,886` epochs** (`18,036 Frequent`, `2,850 Target`, tỷ lệ **`6.33 : 1`**), shape `(20886, 127, 251)`, dtype `float32`, dung lượng thực tế trên đĩa **`2.66 GB`** (`2,663,132,216` bytes), `trial_uid_sha256 = 7c5ce364eec45fc9c7d2ac3a2fc5d5723fd961b5953d9653cf403acda19eb524`.
+  - **Tỷ lệ loại bỏ epoch sau ICA & ngưỡng biên độ `150 µV`**: Tổng cộng loại **`1,591 / 22,477` epochs** (pooled drop rate **`7.08%`** — 100% do `amplitude_rejected > 150 µV`; `annotation_rejected = 0`, `boundary_rejected = 0`). Theo từng subject: **Mean `7.19 ± 12.39%`**, **Median `2.42%`**, **Min `0.00%`** (`sub-22`, `sub-42`), **Max `55.26%`** (`sub-10`, tiếp theo là `sub-07: 49.63%`, `sub-37: 26.92%`, `sub-39: 22.80%`).
 
 ### 4.3. Phát hiện Các Subject Bất thường về Số Trial & Hành vi
 - **Subject hiểu sai luật bấm nhầm Distractor (`S  7`) cực cao**:
@@ -155,6 +175,21 @@
   - `sub-09`: `Hit Rate = 87.65%` (`71/81` Target sạch, Miss=`10`, `FA_Dist = 8.64%`, `Imbalance = 7.01:1`).
   - `sub-29`: `Hit Rate = 88.89%` (`72/81` Target sạch, Miss=`9`, `FA_Dist = 24.69%`, `Imbalance = 6.89:1`).
 - **Tỷ lệ mất cân bằng lớp (`Frequent : Target`) từng subject**: dao động từ `6.06:1` (`sub-38`) đến `10.06:1` (`sub-07`) trên 39 subjects sạch (trung bình `6.55 ± 0.75 : 1`).
+
+### 4.4. Audit Lớp Distractor (`S  7`) & Quy tắc Lọc Motor-Free Control (RQ3)
+Tính trực tiếp từ dữ liệu gốc BIDS (`*_events.tsv` kết hợp mốc boundary `.vmrk`) trên **39 subjects sạch hành vi** theo đúng quy tắc ghép cặp tuần tự của `extract_behaviorally_clean_events()` trong `src/preprocessing/pipeline.py` (L326–L437):
+
+- **Thống kê toàn tập 39 subjects sạch (`S  7` — Rare Distractor `Þ`)**:
+  - **Tổng `S  7` Raw**: **`3,182`** trials.
+  - **`Distractor Correct Rejection (CR)`** *(không có phím bấm `S  1` trong `[0, 1.500] s` trước stimulus / `S 10` / `S 12` / `__BOUNDARY__` kế tiếp)*: **`2,876`** trials (**`90.38%`**, trung bình **`73.74 ± 8.02` trials/subject**, khoảng `49–88`).
+  - **`Distractor False Alarm (FA)`** *(bấm nhầm `S  1` trong `[0, 1.500] s`)*: **`306`** trials (**`9.62%`**).
+- **Cảnh báo Bẫy Control Thuần Vận Động (*Motor-Clean Control Trap*)**:
+  - Ngay cả trong 39 subjects sạch hành vi, tập `S  7` thô **KHÔNG** sạch vận động 100%: có **`10/39` subjects** có tỷ lệ bấm nhầm Distractor `FA_Dist >= 10%`:
+    `sub-10 (39.51%, 32/81)`, `sub-01 (37.04%, 30/81)`, `sub-07 (29.63%, 24/81)`, `sub-29 (24.69%, 20/81)`, `sub-35 (18.52%, 15/81)`, `sub-24 (17.28%, 14/81)`, `sub-40 (14.81%, 12/81)`, `sub-08 (14.81%, 12/81)`, `sub-03 (12.35%, 10/81)`, `sub-41 (12.35%, 10/81)`.
+- **Quy tắc Chính thức cho Nhánh Control XAI (RQ3 Distractor Policy)**:
+  1. **Chỉ sử dụng `Distractor CR` (`0%` thực thi vận động bấm phím)** cho mọi phép kiểm chứng XAI không vận động (motor-free XAI probing) và huấn luyện đối chứng. Tuyệt đối loại toàn bộ `306` trials `Distractor FA`.
+  2. **Nhóm Kiểm chứng Độ nhạy (*Sensitivity Subgroup*: `FA_Dist < 10%`)**: Gồm **`29 / 39` subjects** (`2,372` raw `S  7` → **`2,245` `Distractor CR`**, `127` FA) dùng để kiểm soát nguy cơ hiệu ứng ức chế vận động (inhibited-LRP) ở các subject hay bấm nhầm Distractor.
+  3. **Trạng thái Lưu trữ & Cổng Kiểm chứng Trích xuất (*Extraction & Verification Gate*)**: Tập chuẩn `data/processed/X_clean.npy` vẫn giữ nguyên chỉ gồm `18,036 Frequent` + `2,850 Target` (`0` Distractor), trong khi **`2,714` epoch `Distractor CR` sạch sau ICA** hiện đã được trích xuất và lưu riêng tại `data/processed/distractor_rq3/X_distractor_cr.npy` bằng pipeline V2.5 tất định (`FastICA random_state=42`), vượt qua cổng kiểm chứng `np.allclose()` với sai số tuyệt đối tối đa **`0.000000 µV`** so với `X_clean.npy` (xem chi tiết tại `reports/STEP7_RQ3_DISTRACTOR_CONTROL.md`).
 
 ## 5. Audit Reaction Time (RT) & Nguy cơ Nhiễu cho Bài toán XAI (RQ3)
 
@@ -195,6 +230,10 @@ Dựa trên tổng số epoch sạch hành vi thực tế (`22,477` trials cho *
 
 > [!TIP]
 > **Khuyến nghị cấu hình chuẩn**: Dùng `sfreq = 250 Hz`, cửa sổ `[-0.2, 0.8] s` (`251` mẫu/epoch), lưu kiểu `np.float32` (**`2.669 GB`** cho `22,477` epochs của 39 subjects sạch hành vi) — vừa giữ trọn băng thông P300 (`0.1–30/40 Hz`, Nyquist `125 Hz`), vừa đủ nhẹ để train EEGNet/ShallowFBCSPNet và chạy PyTorch Captum / SHAP trên GPU/RAM phổ thông 16 GB.
+
+- **Dung lượng thực tế trên đĩa sau Pipeline V2.5**:
+  - `data/processed/X_clean.npy`: shape `(20886, 127, 251)`, `float32`, **`2.66 GB`** (`2,663,132,216` bytes) — tương ứng `20,886` epochs (`18,036 Frequent`, `2,850 Target`, tỷ lệ `6.33:1`).
+  - `data/processed/X_no_ica_no_reject.npy`: shape `(22477, 127, 251)`, `float32`, **`2.87 GB`** (`2,865,997,444` bytes) — tương ứng `22,477` epochs (`19,475 Frequent`, `3,002 Target`, tỷ lệ `6.49:1`).
 
 ### 6.2. Data Contract Chính thức cho Nhóm 5 Người
 
@@ -261,59 +300,67 @@ def extract_behaviorally_clean_events(events_tsv_path: Path, sfreq: float = 1000
     return np.asarray(clean_events, dtype=np.int64), np.asarray(rts_ms, dtype=np.float64)
 ```
 
-#### D. Giao thức Chia Tập Chuẩn (Validation Splits) & Chống Data Leakage
-1. **Kịch bản 1 — Within-Subject Classification**:
-   - Chạy riêng trên từng subject với **`StratifiedKFold(n_splits=5, shuffle=True, random_state=42)`** (đảm bảo tỷ lệ ~6:1 giữa Frequent/Target ở mỗi fold; chú ý `sub-XX` không xáo trộn rò rỉ giữa các fold vì các epoch đã tách rời, nhưng có thể cân nhắc `StratifiedGroupKFold` theo block nếu muốn kiểm tra drift theo thời gian).
-   - **Chống Leakage**: Mọi tham số chuẩn hóa (`StandardScaler`, `CSP`, `xDAWN`, `PCA`, `class_weight`) **chỉ được `.fit()` trên tập Train của từng fold**, tuyệt đối không fit trên toàn bộ dữ liệu trước khi chia fold.
-2. **Kịch bản 2 — Cross-Subject Classification (Tổng quát hóa sang người mới)**:
-   - Sử dụng **`StratifiedGroupKFold(n_splits=5)`** với `groups=subject_id` (hoặc **LOSO - `LeaveOneGroupOut()`** cho 39 folds để đánh giá chuẩn cuối cùng).
-   - **Cấm tuyệt đối**: Chia random toàn bộ `22,477` trials mà không nhóm theo `subject_id` (sẽ gây rò rỉ chữ ký sinh học từng cá nhân giữa Train và Test, đẩy AUC lên ảo).
-   - **Metric đánh giá bắt buộc**: Vì mất cân bằng lớp `6.49 : 1`, KHÔNG dùng Accuracy thô làm metric chính; bắt buộc báo cáo **`Balanced Accuracy`**, **`ROC-AUC`**, **`PR-AUC`**, và **`F1-score (Target class)`**.
+#### D. Giao thức Chia Tập Chuẩn (Data Contract & Validation Splits Đã Triển khai)
+Triển khai đồng bộ tại `scripts/generate_splits.py`, `src/training/dataset_dl2.py`, `src/training/trainer_dl2.py`, và `src/evaluation/metrics.py` trên tập `39` subjects (`20,886` epochs sạch, khóa toàn vẹn `trial_uid_sha256 = 7c5ce364eec45fc9c7d2ac3a2fc5d5723fd961b5953d9653cf403acda19eb524`):
+
+1. **Protocol 1 — Within-Subject (`195` folds = `39 × 5-fold`)**:
+   - Outer split: **`StratifiedKFold(n_splits=5, shuffle=True, random_state=42)`** trên từng `subject_id` (`generate_splits.py` L55). Inner split: **`StratifiedShuffleSplit(n_splits=1, test_size=0.2, random_state=seed + fold_idx)`** tách 20% `train_val` làm Validation (L63–L66).
+   - **Lưu ý phương pháp luận (*Methodological Caveat*)**: Tiền xử lý liên tục (lọc Notch 50 Hz, Bandpass 0.5–40 Hz, Average Reference, và FastICA) được chạy theo từng subject trên toàn bộ bản ghi trước khi cắt epoch & chia 5 folds (*transductive within-subject preprocessing*); đồng thời `shuffle=True` chia ngẫu nhiên phân tầng chứ không chia theo block thời gian liên tiếp.
+2. **Protocol 2 — Cross-Subject 5-Fold (`CS5`)**:
+   - **`StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=42)`** nhóm theo `subject_id` (`generate_splits.py` L94), kèm tách ngẫu nhiên ~20% số subjects trong `train_val` làm Validation hoàn toàn độc lập theo subject (L104–L111).
+3. **Protocol 3 — Leave-One-Subject-Out (`LOSO`, `39` folds)**:
+   - **`LeaveOneGroupOut()`** theo `subject_id` với phân hoạch cứng **`34 Train / 4 Val / 1 Test` subjects** hoàn toàn tách rời (`generate_splits.py` L142–L180).
+   - **Cơ chế chống Leakage 3 lớp**: (i) kiểm tra runtime `_validate_disjoint_indices()` trên từng fold (`trainer_dl2.py` L182–L199); (ii) khóa hash `trial_uid_sha256` (`dataset_dl2.py` L376–L382); (iii) unit test tự động `tests/test_data_contract.py::test_splits_zero_leakage` (L166–L236) kiểm chứng rời nhau tuyệt đối cả mức trial lẫn mức subject.
+4. **Hợp đồng Chuẩn hóa, Hàm mất mát & Ngưỡng Quyết định (*Scaling, Loss & Threshold Contract*)**:
+   - **Zero-Leakage Scaling**: `ChannelStandardScaler` (`dataset_dl2.py` L47–L165) quy đổi sang `µV` (`* 1e6`) ở `float64` (`eps=1e-8`), chỉ `.fit()` trên `X[train_idx]` của từng fold (cả nhánh CPU lẫn GPU-resident trong `trainer_dl2.py` L293–L295, L396–L417) rồi áp dụng lên `val` và `test`.
+   - **Hàm mất mát**: `nn.BCEWithLogitsLoss(pos_weight=pos_weight_tensor)` với `pos_weight = n_neg_train / max(n_pos_train, 1)` tính riêng trên `y_train` của mỗi fold (`trainer_dl2.py` L331–L336).
+   - **Early Stopping & Threshold `tau*`**: Early stopping theo `val_roc_auc` (tại `threshold=0.5`, `patience=15`, L447–L467); sau khi nạp lại `best_state_dict`, tối ưu `tau*` **chỉ trên tập Validation** bằng `find_optimal_threshold()` (`metrics.py` L40–L102) trong đoạn `[0.05, 0.95]` theo mặc định `metric="balanced_accuracy"` (lưu ý: tối ưu `balanced_accuracy` trên tỷ lệ mất cân bằng `6.33:1` sẽ đẩy `Sensitivity` lên cao nhưng có thể đánh đổi `Precision` / `F1-Target`, là một yếu tố cần lưu ý khi phân tích `threshold` miscalibration).
+   - **Bộ chỉ số bắt buộc**: `ROC-AUC`, `PR-AUC`, `Balanced Accuracy`, `F1-Target`, `Sensitivity`, `Specificity`.
 
 ## 7. Bảng Tổng hợp Toàn bộ 42 Subjects (Trích yếu)
 Chi tiết đầy đủ 65 cột cho từng subject được lưu tại [`reports/audit_per_subject.csv`](audit_per_subject.csv).
 
-| Subject | Size (MB) | Phút | Kênh lỗi (Flat/Noisy) | S5 Raw | S6 Raw | S7 Raw | S5 Clean | S6 Clean | Ratio (F:T) | Hit (%) | FA_Dist (%) | RT Mean (ms) | RT in P300 (%) | Trạng thái / Ghi chú |
-|---|---:|---:|:---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| sub-01 | 664.4 | 22.86 | 0/0 | 498 | 81 | 81 | 484 | 62 | 7.81:1 | 76.5% | 37.0% | 571.5 | 64.5% | LOW_HIT_RATE(76.5%) |
-| sub-02 | 652.1 | 22.43 | 0/4 | 498 | 81 | 81 | 482 | 81 | 5.95:1 | 100.0% | 98.8% | 385.2 | 95.1% | EXCLUDE_BEHAVIOR_FA_DIST; NOISY_CHS(4) |
-| sub-03 | 644.0 | 22.15 | 0/0 | 498 | 81 | 81 | 497 | 81 | 6.14:1 | 100.0% | 12.3% | 507.7 | 91.4% | OK |
-| sub-04 | 642.5 | 22.10 | 0/4 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 6.2% | 552.9 | 78.5% | NOISY_CHS(4) |
-| sub-05 | 640.9 | 22.05 | 0/0 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 9.9% | 428.6 | 95.1% | OK |
-| sub-06 | 644.3 | 22.16 | 0/4 | 498 | 81 | 81 | 497 | 78 | 6.37:1 | 96.3% | 3.7% | 579.6 | 66.7% | NOISY_CHS(4) |
-| sub-07 | 650.3 | 22.37 | 0/3 | 498 | 81 | 81 | 493 | 49 | 10.06:1 | 60.5% | 29.6% | 686.4 | 42.9% | LOW_HIT_RATE(60.5%); NOISY_CHS(3) |
-| sub-08 | 821.1 | 28.25 | 0/0 | 498 | 81 | 81 | 496 | 69 | 7.19:1 | 85.2% | 14.8% | 561.3 | 71.0% | LOW_HIT_RATE(85.2%); TAIL_SATURATION_CAP_REMOVAL |
-| sub-09 | 642.5 | 22.10 | 0/1 | 498 | 81 | 81 | 498 | 71 | 7.01:1 | 87.7% | 8.6% | 592.2 | 60.6% | LOW_HIT_RATE(87.7%); NOISY_CHS(1) |
-| sub-10 | 652.2 | 22.43 | 0/1 | 498 | 81 | 81 | 494 | 67 | 7.37:1 | 82.7% | 39.5% | 545.8 | 77.6% | LOW_HIT_RATE(82.7%); NOISY_CHS(1) |
-| sub-11 | 646.9 | 22.25 | 0/6 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 1.2% | 417.6 | 97.5% | HIGH_NOISY_CHS(6) |
-| sub-12 | 639.2 | 21.99 | 0/1 | 498 | 81 | 81 | 497 | 80 | 6.21:1 | 98.8% | 6.2% | 541.7 | 82.5% | NOISY_CHS(1) |
-| sub-13 | 661.1 | 22.74 | 0/1 | 498 | 81 | 81 | 497 | 81 | 6.14:1 | 100.0% | 6.2% | 599.7 | 53.1% | REORDER_CHANNELS; NOISY_CHS(1); WEIRD_MARKERS |
-| sub-14 | 647.9 | 22.29 | 0/1 | 498 | 81 | 81 | 490 | 81 | 6.05:1 | 100.0% | 97.5% | 477.9 | 92.6% | EXCLUDE_BEHAVIOR_FA_DIST; NOISY_CHS(1) |
-| sub-15 | 678.6 | 23.34 | 0/4 | 498 | 81 | 81 | 498 | 80 | 6.22:1 | 98.8% | 9.9% | 502.2 | 82.5% | BOUNDARY(1); NOISY_CHS(4) |
-| sub-16 | 645.1 | 22.19 | 0/3 | 498 | 81 | 81 | 497 | 80 | 6.21:1 | 98.8% | 3.7% | 567.6 | 76.2% | NOISY_CHS(3) |
-| sub-17 | 646.0 | 22.22 | 0/8 | 498 | 81 | 81 | 488 | 81 | 6.02:1 | 100.0% | 76.5% | 480.6 | 91.4% | EXCLUDE_BEHAVIOR_FA_DIST; HIGH_NOISY_CHS(8) |
-| sub-18 | 652.0 | 22.43 | 0/8 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 4.9% | 600.0 | 54.3% | HIGH_NOISY_CHS(8) |
-| sub-19 | 638.2 | 21.95 | 0/5 | 498 | 81 | 81 | 498 | 75 | 6.64:1 | 92.6% | 2.5% | 562.6 | 69.3% | HIGH_NOISY_CHS(5) |
-| sub-20 | 649.5 | 22.34 | 0/5 | 498 | 81 | 81 | 498 | 80 | 6.22:1 | 98.8% | 3.7% | 626.1 | 48.8% | HIGH_NOISY_CHS(5) |
-| sub-21 | 651.5 | 22.41 | 0/3 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 1.2% | 603.3 | 62.0% | NOISY_CHS(3) |
-| sub-22 | 680.0 | 23.39 | 0/2 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 1.2% | 585.9 | 63.0% | NOISY_CHS(2) |
-| sub-23 | 687.9 | 23.66 | 0/3 | 517 | 86 | 89 | 517 | 82 | 6.30:1 | 95.3% | 6.7% | 438.6 | 96.3% | BOUNDARY(1); STIM_COUNT_692; NOISY_CHS(3) |
-| sub-24 | 653.9 | 22.49 | 0/6 | 497 | 81 | 81 | 495 | 74 | 6.69:1 | 91.4% | 17.3% | 548.0 | 73.0% | BOUNDARY(1); STIM_COUNT_659; HIGH_NOISY_CHS(6) |
-| sub-25 | 734.1 | 25.25 | 0/2 | 498 | 81 | 81 | 498 | 63 | 7.90:1 | 77.8% | 7.4% | 491.4 | 93.7% | LOW_HIT_RATE(77.8%); NOISY_CHS(2) |
-| sub-26 | 645.2 | 22.20 | 0/2 | 498 | 81 | 81 | 497 | 77 | 6.45:1 | 95.1% | 7.4% | 499.4 | 85.7% | NOISY_CHS(2) |
-| sub-27 | 662.8 | 22.80 | 0/5 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 3.7% | 463.7 | 95.1% | HIGH_NOISY_CHS(5) |
-| sub-28 | 650.5 | 22.38 | 0/4 | 498 | 81 | 81 | 496 | 81 | 6.12:1 | 100.0% | 1.2% | 563.9 | 77.8% | NOISY_CHS(4) |
-| sub-29 | 645.6 | 22.21 | 0/0 | 498 | 81 | 81 | 496 | 72 | 6.89:1 | 88.9% | 24.7% | 492.9 | 83.3% | LOW_HIT_RATE(88.9%) |
-| sub-30 | 654.2 | 22.50 | 0/0 | 498 | 81 | 81 | 498 | 68 | 7.32:1 | 84.0% | 1.2% | 631.2 | 41.2% | LOW_HIT_RATE(84.0%) |
-| sub-31 | 643.8 | 22.15 | 0/0 | 498 | 81 | 81 | 497 | 79 | 6.29:1 | 97.5% | 9.9% | 496.3 | 92.4% | OK |
-| sub-32 | 660.1 | 22.71 | 0/0 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 6.2% | 650.6 | 39.2% | OK |
-| sub-33 | 639.8 | 22.01 | 0/0 | 498 | 81 | 81 | 497 | 81 | 6.14:1 | 100.0% | 6.2% | 491.1 | 92.6% | OK |
-| sub-34 | 652.8 | 22.45 | 0/3 | 498 | 81 | 81 | 497 | 79 | 6.29:1 | 97.5% | 8.6% | 529.1 | 81.0% | NOISY_CHS(3) |
-| sub-35 | 672.8 | 23.14 | 0/1 | 498 | 81 | 81 | 497 | 80 | 6.21:1 | 98.8% | 18.5% | 446.6 | 96.2% | NOISY_CHS(1) |
-| sub-36 | 690.9 | 23.77 | 0/4 | 498 | 81 | 81 | 496 | 79 | 6.28:1 | 97.5% | 1.2% | 521.3 | 86.1% | NOISY_CHS(4) |
-| sub-37 | 677.1 | 23.29 | 0/6 | 497 | 81 | 81 | 497 | 75 | 6.63:1 | 92.6% | 9.9% | 489.2 | 92.0% | BOUNDARY(2); STIM_COUNT_659; HIGH_NOISY_CHS(6); WEIRD_MARKERS |
-| sub-38 | 732.9 | 25.21 | 0/6 | 583 | 96 | 96 | 582 | 96 | 6.06:1 | 100.0% | 8.3% | 568.4 | 68.8% | BOUNDARY(2); STIM_COUNT_775; HIGH_NOISY_CHS(6); WEIRD_MARKERS |
-| sub-39 | 646.4 | 22.24 | 0/1 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 2.5% | 580.3 | 64.2% | NOISY_CHS(1) |
-| sub-40 | 704.2 | 24.22 | 0/4 | 498 | 81 | 81 | 493 | 81 | 6.09:1 | 100.0% | 14.8% | 475.2 | 90.1% | NOISY_CHS(4) |
-| sub-41 | 655.5 | 22.55 | 0/2 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 12.3% | 664.0 | 35.4% | REORDER_CHANNELS; NOISY_CHS(2) |
-| sub-42 | 640.3 | 22.03 | 0/1 | 498 | 81 | 81 | 498 | 80 | 6.22:1 | 98.8% | 4.9% | 480.1 | 96.2% | REORDER_CHANNELS; NOISY_CHS(1) |
+| Subject | Size (MB) | Phút | Kênh lỗi (Flat/Noisy) | S5 Raw | S6 Raw | S7 Raw | S5 Clean | S6 Clean | Ratio (F:T) | Hit (%) | FA_Dist (%) | RT Mean (ms) | RT in P300 (%) | Trạng thái / Ghi chú | Clean_Kept | S7_CR |
+|---|---:|---:|:---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|
+| sub-01 | 664.4 | 22.86 | 0/0 | 498 | 81 | 81 | 484 | 62 | 7.81:1 | 76.5% | 37.0% | 571.5 | 64.5% | LOW_HIT_RATE(76.5%) | 539 | 51 |
+| sub-02 | 652.1 | 22.43 | 0/4 | 498 | 81 | 81 | 482 | 81 | 5.95:1 | 100.0% | 98.8% | 385.2 | 95.1% | EXCLUDE_BEHAVIOR_FA_DIST; NOISY_CHS(4) | — | — |
+| sub-03 | 644.0 | 22.15 | 0/0 | 498 | 81 | 81 | 497 | 81 | 6.14:1 | 100.0% | 12.3% | 507.7 | 91.4% | OK | 558 | 71 |
+| sub-04 | 642.5 | 22.10 | 0/4 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 6.2% | 552.9 | 78.5% | NOISY_CHS(4) | 573 | 76 |
+| sub-05 | 640.9 | 22.05 | 0/0 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 9.9% | 428.6 | 95.1% | OK | 561 | 73 |
+| sub-06 | 644.3 | 22.16 | 0/4 | 498 | 81 | 81 | 497 | 78 | 6.37:1 | 96.3% | 3.7% | 579.6 | 66.7% | NOISY_CHS(4) | 541 | 78 |
+| sub-07 | 650.3 | 22.37 | 0/3 | 498 | 81 | 81 | 493 | 49 | 10.06:1 | 60.5% | 29.6% | 686.4 | 42.9% | LOW_HIT_RATE(60.5%); NOISY_CHS(3) | 273 | 57 |
+| sub-08 | 821.1 | 28.25 | 0/0 | 498 | 81 | 81 | 496 | 69 | 7.19:1 | 85.2% | 14.8% | 561.3 | 71.0% | LOW_HIT_RATE(85.2%); TAIL_SATURATION_CAP_REMOVAL | 545 | 69 |
+| sub-09 | 642.5 | 22.10 | 0/1 | 498 | 81 | 81 | 498 | 71 | 7.01:1 | 87.7% | 8.6% | 592.2 | 60.6% | LOW_HIT_RATE(87.7%); NOISY_CHS(1) | 565 | 74 |
+| sub-10 | 652.2 | 22.43 | 0/1 | 498 | 81 | 81 | 494 | 67 | 7.37:1 | 82.7% | 39.5% | 545.8 | 77.6% | LOW_HIT_RATE(82.7%); NOISY_CHS(1) | 251 | 49 |
+| sub-11 | 646.9 | 22.25 | 0/6 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 1.2% | 417.6 | 97.5% | HIGH_NOISY_CHS(6) | 573 | 80 |
+| sub-12 | 639.2 | 21.99 | 0/1 | 498 | 81 | 81 | 497 | 80 | 6.21:1 | 98.8% | 6.2% | 541.7 | 82.5% | NOISY_CHS(1) | 574 | 76 |
+| sub-13 | 661.1 | 22.74 | 0/1 | 498 | 81 | 81 | 497 | 81 | 6.14:1 | 100.0% | 6.2% | 599.7 | 53.1% | REORDER_CHANNELS; NOISY_CHS(1); WEIRD_MARKERS | 566 | 76 |
+| sub-14 | 647.9 | 22.29 | 0/1 | 498 | 81 | 81 | 490 | 81 | 6.05:1 | 100.0% | 97.5% | 477.9 | 92.6% | EXCLUDE_BEHAVIOR_FA_DIST; NOISY_CHS(1) | — | — |
+| sub-15 | 678.6 | 23.34 | 0/4 | 498 | 81 | 81 | 498 | 80 | 6.22:1 | 98.8% | 9.9% | 502.2 | 82.5% | BOUNDARY(1); NOISY_CHS(4) | 574 | 73 |
+| sub-16 | 645.1 | 22.19 | 0/3 | 498 | 81 | 81 | 497 | 80 | 6.21:1 | 98.8% | 3.7% | 567.6 | 76.2% | NOISY_CHS(3) | 523 | 78 |
+| sub-17 | 646.0 | 22.22 | 0/8 | 498 | 81 | 81 | 488 | 81 | 6.02:1 | 100.0% | 76.5% | 480.6 | 91.4% | EXCLUDE_BEHAVIOR_FA_DIST; HIGH_NOISY_CHS(8) | — | — |
+| sub-18 | 652.0 | 22.43 | 0/8 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 4.9% | 600.0 | 54.3% | HIGH_NOISY_CHS(8) | 518 | 77 |
+| sub-19 | 638.2 | 21.95 | 0/5 | 498 | 81 | 81 | 498 | 75 | 6.64:1 | 92.6% | 2.5% | 562.6 | 69.3% | HIGH_NOISY_CHS(5) | 569 | 79 |
+| sub-20 | 649.5 | 22.34 | 0/5 | 498 | 81 | 81 | 498 | 80 | 6.22:1 | 98.8% | 3.7% | 626.1 | 48.8% | HIGH_NOISY_CHS(5) | 564 | 78 |
+| sub-21 | 651.5 | 22.41 | 0/3 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 1.2% | 603.3 | 62.0% | NOISY_CHS(3) | 568 | 80 |
+| sub-22 | 680.0 | 23.39 | 0/2 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 1.2% | 585.9 | 63.0% | NOISY_CHS(2) | 579 | 80 |
+| sub-23 | 687.9 | 23.66 | 0/3 | 517 | 86 | 89 | 517 | 82 | 6.30:1 | 95.3% | 6.7% | 438.6 | 96.3% | BOUNDARY(1); STIM_COUNT_692; NOISY_CHS(3) | 580 | 83 |
+| sub-24 | 653.9 | 22.49 | 0/6 | 497 | 81 | 81 | 495 | 74 | 6.69:1 | 91.4% | 17.3% | 548.0 | 73.0% | BOUNDARY(1); STIM_COUNT_659; HIGH_NOISY_CHS(6) | 563 | 67 |
+| sub-25 | 734.1 | 25.25 | 0/2 | 498 | 81 | 81 | 498 | 63 | 7.90:1 | 77.8% | 7.4% | 491.4 | 93.7% | LOW_HIT_RATE(77.8%); NOISY_CHS(2) | 473 | 75 |
+| sub-26 | 645.2 | 22.20 | 0/2 | 498 | 81 | 81 | 497 | 77 | 6.45:1 | 95.1% | 7.4% | 499.4 | 85.7% | NOISY_CHS(2) | 568 | 75 |
+| sub-27 | 662.8 | 22.80 | 0/5 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 3.7% | 463.7 | 95.1% | HIGH_NOISY_CHS(5) | 573 | 78 |
+| sub-28 | 650.5 | 22.38 | 0/4 | 498 | 81 | 81 | 496 | 81 | 6.12:1 | 100.0% | 1.2% | 563.9 | 77.8% | NOISY_CHS(4) | 561 | 80 |
+| sub-29 | 645.6 | 22.21 | 0/0 | 498 | 81 | 81 | 496 | 72 | 6.89:1 | 88.9% | 24.7% | 492.9 | 83.3% | LOW_HIT_RATE(88.9%) | 558 | 61 |
+| sub-30 | 654.2 | 22.50 | 0/0 | 498 | 81 | 81 | 498 | 68 | 7.32:1 | 84.0% | 1.2% | 631.2 | 41.2% | LOW_HIT_RATE(84.0%) | 551 | 80 |
+| sub-31 | 643.8 | 22.15 | 0/0 | 498 | 81 | 81 | 497 | 79 | 6.29:1 | 97.5% | 9.9% | 496.3 | 92.4% | OK | 571 | 73 |
+| sub-32 | 660.1 | 22.71 | 0/0 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 6.2% | 650.6 | 39.2% | OK | 575 | 76 |
+| sub-33 | 639.8 | 22.01 | 0/0 | 498 | 81 | 81 | 497 | 81 | 6.14:1 | 100.0% | 6.2% | 491.1 | 92.6% | OK | 542 | 76 |
+| sub-34 | 652.8 | 22.45 | 0/3 | 498 | 81 | 81 | 497 | 79 | 6.29:1 | 97.5% | 8.6% | 529.1 | 81.0% | NOISY_CHS(3) | 517 | 74 |
+| sub-35 | 672.8 | 23.14 | 0/1 | 498 | 81 | 81 | 497 | 80 | 6.21:1 | 98.8% | 18.5% | 446.6 | 96.2% | NOISY_CHS(1) | 576 | 66 |
+| sub-36 | 690.9 | 23.77 | 0/4 | 498 | 81 | 81 | 496 | 79 | 6.28:1 | 97.5% | 1.2% | 521.3 | 86.1% | NOISY_CHS(4) | 480 | 80 |
+| sub-37 | 677.1 | 23.29 | 0/6 | 497 | 81 | 81 | 497 | 75 | 6.63:1 | 92.6% | 9.9% | 489.2 | 92.0% | BOUNDARY(2); STIM_COUNT_659; HIGH_NOISY_CHS(6); WEIRD_MARKERS | 418 | 73 |
+| sub-38 | 732.9 | 25.21 | 0/6 | 583 | 96 | 96 | 582 | 96 | 6.06:1 | 100.0% | 8.3% | 568.4 | 68.8% | BOUNDARY(2); STIM_COUNT_775; HIGH_NOISY_CHS(6); WEIRD_MARKERS | 646 | 88 |
+| sub-39 | 646.4 | 22.24 | 0/1 | 498 | 81 | 81 | 498 | 81 | 6.15:1 | 100.0% | 2.5% | 580.3 | 64.2% | NOISY_CHS(1) | 447 | 79 |
+| sub-40 | 704.2 | 24.22 | 0/4 | 498 | 81 | 81 | 493 | 81 | 6.09:1 | 100.0% | 14.8% | 475.2 | 90.1% | NOISY_CHS(4) | 523 | 69 |
+| sub-41 | 655.5 | 22.55 | 0/2 | 498 | 81 | 81 | 498 | 79 | 6.30:1 | 97.5% | 12.3% | 664.0 | 35.4% | REORDER_CHANNELS; NOISY_CHS(2) | 572 | 71 |
+| sub-42 | 640.3 | 22.03 | 0/1 | 498 | 81 | 81 | 498 | 80 | 6.22:1 | 98.8% | 4.9% | 480.1 | 96.2% | REORDER_CHANNELS; NOISY_CHS(1) | 578 | 77 |
