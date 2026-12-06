@@ -64,6 +64,13 @@ results/metrics/ml2/*
 !results/metrics/ml2/ml2_*_summary.csv
 !results/metrics/ml2/erp_feature_stats.csv
 results/metrics/ml2/predictions_*.csv
+!results/statistics/
+!results/statistics/rq2/
+!results/statistics/rq2/*.csv
+!results/statistics/rq2/*.json
+!results/statistics/rq2/*.md
+!results/statistics/rq2/paired_scores/
+!results/statistics/rq2/paired_scores/*.csv
 
 # ── Model weights / checkpoints ────────────────
 *.pt
