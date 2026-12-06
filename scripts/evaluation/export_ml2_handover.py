@@ -1,6 +1,6 @@
 """Adapter xuất các file bàn giao chuẩn Schema Mục 3.5 cho ML Nhánh 2 (ml2_erp_svm).
 
-Xuất mặc định vào ``results/handover_standard/ML2/`` (đồng bộ với ``DL2/`` và ``Ml3/``):
+Xuất mặc định vào ``results/handover_standard/ml2/`` (đồng bộ với ``DL2/`` và ``Ml3/``):
 - Bắt buộc: ``within`` (CSV + NPZ), ``loso`` (CSV + NPZ)
 - Tự động bổ sung nếu đã chạy CS5 (hoặc bắt buộc khi truyền ``--include-cs5``):
   - ``cs5_clean`` (CSV 5 folds + NPZ 20,886 mẫu)
@@ -339,7 +339,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--metrics-dir", type=Path, default=Path("results/metrics/ml2"))
     parser.add_argument(
-        "--handover-dir", type=Path, default=Path("results/handover_standard/ML2")
+        "--handover-dir", type=Path, default=Path("results/handover_standard/ml2")
     )
     parser.add_argument(
         "--include-cs5",
