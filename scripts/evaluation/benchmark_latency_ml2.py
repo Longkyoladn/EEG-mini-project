@@ -27,7 +27,7 @@ if str(_PROJECT_ROOT) not in sys.path:
 
 from src.evaluation.metrics import _sanitize_json_value
 from src.features.erp_time_features import ERPFeatureExtractor, load_data_geometry
-from src.ml2.ml2_erp import _apply_platt, _fit_platt_calibrator, load_protocol_folds
+from src.models.ml2_erp import _apply_platt, _fit_platt_calibrator, load_protocol_folds
 
 
 def _summarize_timings(timings_ms: Sequence[float]) -> Dict[str, float]:

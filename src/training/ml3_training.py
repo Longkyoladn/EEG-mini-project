@@ -79,7 +79,7 @@ from src.features.ml3_feature_store import (
     load_ml3_feature_dataset,
     parse_ml3_feature_name,
 )
-from src.models.Ml3 import ML3XGBoostConfig, ML3XGBoostModel
+from src.models.ml3_xgboost import ML3XGBoostConfig, ML3XGBoostModel
 
 ProtocolName = Literal["cs5", "loso", "within"]
 
