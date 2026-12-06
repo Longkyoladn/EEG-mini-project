@@ -4,44 +4,76 @@ Dự án nghiên cứu và phân loại tín hiệu điện não đồ (EEG) the
 
 ---
 
-## 📌 1. Giới thiệu bài toán & Dữ liệu
+## 1. Giới thiệu bài toán & Dữ liệu
 
-- **Bài toán**: Nhận diện và phân loại đáp ứng điện thế liên quan sự kiện (Event-Related Potential - ERP / sóng **P300**) đối với kích thích mục tiêu (Target) và kích thích chuẩn (Non-target/Standard).
-- **Dataset**: [OpenNeuro ds004621](https://openneuro.org/datasets/ds004621).
+- **Bài toán**: Nhận diện và phân loại đáp ứng điện thế liên quan sự kiện (Event-Related Potential - ERP / sóng **P300**) giữa kích thích mục tiêu (**Target**) và kích thích chuẩn (**Standard / Non-target**).
+- **Dataset**: [OpenNeuro ds004621](https://openneuro.org/datasets/ds004621)
   - Tác vụ: `task-oddball`
-  - Đối tượng: 42 đối tượng (`sub-01` đến `sub-42`), tất cả đều có đủ dữ liệu task-oddball. Một số subject (vd: `sub-32` trở kháng cao) có thể được loại ở bước tiền xử lý.
-  - Tín hiệu: Dữ liệu EEG đa kênh kèm tọa độ điện cực và nhãn sự kiện.
+  - Đối tượng: 42 đối tượng (`sub-01` đến `sub-42`), sau kiểm tra chất lượng (QC) giữ lại 39 đối tượng hợp lệ.
+  - Tín hiệu: EEG đa kênh (127 kênh, 250 Hz, cửa sổ epoch `-200 ms` đến `+800 ms` quanh kích thích).
+- **Các nhánh mô hình**:
+  - **ML1**: Spatial Linear (`scripts/training/ml1/`, `notebooks/ml1_spatial_linear.ipynb`)
+  - **ML2**: ERP Time-Domain Features + SVM / KNN / GaussianNB (`src/models/ml2_erp.py`, `scripts/training/ml2/`)
+  - **ML3**: Hand-crafted EEG Features + XGBoost (`src/models/ml3_xgboost.py`, `scripts/training/ml3/`)
+  - **DL1**: Multi-Scale CNN + BiGRU (`src/models/ms_cnn_bigru.py`, `scripts/training/dl1/`)
+  - **DL2**: P300-ATCNet (`src/models/p300_atcnet.py`, `scripts/training/dl2/`)
 
 ---
 
-## 📂 2. Cấu trúc dự án
+## 2. Cấu trúc dự án
+
+Cây thư mục được tổ chức theo **luồng chức năng** từ dữ liệu → mã nguồn lõi → script thực thi → kiểm thử → kết quả & báo cáo:
 
 ```text
 EEG-mini-project/
+├── data/                                 # Dữ liệu local (ignored bởi git)
+│   ├── raw/oddball_data/                 # 42 subjects thô tải từ OpenNeuro S3
+│   └── processed/                        # Dữ liệu sau tiền xử lý (X_clean.npy, X_no_ica.npy, metadata.csv)
 │
-├── data/
-│   ├── raw/
-│   │   └── oddball_data/               # 42 subjects + metadata (ignored by git)
-│   └── processed/                      # Dữ liệu sau tiền xử lý (epochs, .fif, .npy) (ignored)
+├── splits/                               # Tệp chia tập cố định (Single Source of Truth)
+│   ├── within_5fold.json
+│   ├── loso.json
+│   └── cross_5fold.json
 │
-├── scripts/
-│   ├── download_oddball.py             # Tải dữ liệu từ S3 OpenNeuro
-│   └── explore_data.py                 # Khám phá dữ liệu, xuất hình vào results/figures/exploration
+├── src/                                  # Mã nguồn lõi tái sử dụng (package Python)
+│   ├── preprocessing/                    # Pipeline tiền xử lý EEG (pipeline.py)
+│   ├── features/                         # Trích xuất đặc trưng (erp_time_features.py, ml3_features.py, ml3_feature_store.py)
+│   ├── models/                           # Định nghĩa mô hình (ml2_erp.py, ml3_xgboost.py, ms_cnn_bigru.py, p300_atcnet.py)
+│   ├── training/                         # Dataset & Trainer (dataset_dl1/2.py, trainer_dl1/2.py, ml3_training.py)
+│   └── evaluation/                       # Metrics, thống kê RQ2, XAI RQ3, handover validation, visualization
 │
-├── notebooks/                          # Notebook phẳng: 01_exploration, 02_preprocessing, 03_erp, 04_ml, 05_dl
+├── scripts/                              # Script chạy pipeline theo từng giai đoạn
+│   ├── data/                             # Tải, audit, khám phá, tiền xử lý, chia tập, tách distractor
+│   ├── training/                         # Huấn luyện theo từng nhánh mô hình
+│   │   ├── ml1/                          # spatial_linear.py
+│   │   ├── ml2/                          # extract_erp_features.py, train_ml2.py
+│   │   ├── ml3/                          # extract_ml3_features.py, train_ml3.py
+│   │   ├── dl1/                          # train_dl1.py
+│   │   └── dl2/                          # train_dl2.py, run_step5_full_train.py
+│   ├── evaluation/                       # Đo latency, thống kê RQ2, XAI RQ3, xuất & kiểm tra handover
+│   ├── xai_defense/                      # Thực nghiệm kiểm chứng RQ3, Distractor control, CNV & Defense toolkit
+│   └── visualization/                    # Xuất biểu đồ bài báo (generate_figures.py, plot_ml2_figures.py, generate_figures_rq3_defense.py)
 │
-├── src/                                # Code tái sử dụng (notebook/script import vào)
-│   ├── preprocessing/                  # Pipeline tiền xử lý (pipeline.py)
-│   ├── models/                         # Kiến trúc mô hình ML & DL
-│   ├── training/                       # Pipeline huấn luyện, tối ưu siêu tham số
-│   └── evaluation/                     # Đánh giá (ROC-AUC, Confusion Matrix, Cross-Validation)
+├── notebooks/                            # Toàn bộ Jupyter/Colab notebooks
+│   ├── ml1_spatial_linear.ipynb
+│   ├── ml3_colab_runner.ipynb
+│   └── dl1_colab_runner.ipynb
 │
-├── results/                            # (nội dung bị ignore, chỉ giữ .gitkeep)
-│   ├── figures/                        # Biểu đồ, sóng ERP, phổ công suất
-│   ├── metrics/                        # Accuracy, F1-score, AUC
-│   └── checkpoints/                    # Trọng số mô hình (.pt, .pth, .pkl)
+├── tests/                                # Kiểm thử tự động
+│   ├── unit/                             # Unit & integration tests (test_*.py)
+│   └── smoke/                            # Kiểm thử nhanh dữ liệu & schema bàn giao (smoke_test_data.py, smoke_test_results.py)
 │
-├── reports/                            # Báo cáo đồ án / thuyết trình
+├── results/                              # Kết quả thực nghiệm
+│   ├── checkpoints/                      # Trọng số mô hình (ignored trừ .gitkeep)
+│   ├── metrics/                          # Log metrics JSON/CSV theo nhánh (dl2/, ml2/)
+│   ├── handover_standard/                # File bàn giao chuẩn hóa (dl2/, ml2/, ml3/)
+│   └── figures/paper/                    # Hình ảnh bài báo (PNG 300 DPI + PDF)
+│
+├── reports/                              # Báo cáo phân tích & kết quả (Markdown)
+│   ├── data_audit/                       # DATA_AUDIT_REPORT.md, audit_per_subject.csv
+│   ├── experiments/                      # ML2_ERP_RESULTS.md, STEP5_FULL_RESULTS.md
+│   └── xai_defense/                      # STEP6..STEP9B (báo cáo XAI RQ3, Distractor, CNV & Defense)
+│
 ├── requirements.txt
 ├── README.md
 └── .gitignore
@@ -49,54 +81,81 @@ EEG-mini-project/
 
 ---
 
-## 🚀 3. Hướng dẫn cài đặt & Khởi tạo
+## 3. Cài đặt môi trường
 
-### 3.1. Thiết lập môi trường
-
-Khuyến nghị sử dụng Python 3.9 - 3.11 trong môi trường ảo:
+Khuyến nghị Python 3.9 - 3.11 trong môi trường ảo:
 
 ```powershell
-# Tạo môi trường ảo
+# Tạo và kích hoạt môi trường ảo (Windows PowerShell)
 python -m venv .venv
-
-# Kích hoạt môi trường (Windows PowerShell)
 .venv\Scripts\Activate.ps1
 
-# Cài đặt các thư viện cần thiết
+# Cài đặt thư viện
 pip install -r requirements.txt
 ```
 
-*(Các thư viện cốt lõi thường dùng: `mne`, `boto3`, `tqdm`, `numpy`, `scipy`, `scikit-learn`, `matplotlib`, `seaborn`, `torch` / `braindecode`)*.
-
 ---
 
-## 📥 4. Tải dữ liệu thô (Raw Data)
+## 4. Quy trình chạy Pipeline
 
-Dữ liệu được tải tự động đa luồng trực tiếp từ S3 Bucket của OpenNeuro qua script:
+### 4.1. Dữ liệu & Tiền xử lý (`scripts/data/`)
 
 ```powershell
-python scripts/download_oddball.py
+# 1. Tải dữ liệu thô từ OpenNeuro S3 về data/raw/oddball_data/
+python scripts/data/download_oddball.py
+
+# 2. Kiểm tra dữ liệu & tiền xử lý
+python scripts/data/audit_dataset.py
+python scripts/data/run_preprocessing.py
+
+# 3. Sinh các tệp chia tập cố định (splits/)
+python scripts/data/generate_splits.py
 ```
 
-- Toàn bộ dữ liệu 42 subjects và metadata đi kèm sẽ được tải và lưu tập trung tại thư mục `data/raw/oddball_data/`.
-- Script hỗ trợ tiếp tục tải (skip file đã hoàn tất) và kiểm tra toàn vẹn dung lượng file.
-- Thư mục dữ liệu `oddball_data/` đã được cấu hình trong `.gitignore`, không lo bị vô tình commit lên Git.
+### 4.2. Huấn luyện mô hình (`scripts/training/`)
+
+```powershell
+# ML2 (ERP features + SVM/KNN/GNB)
+python scripts/training/ml2/extract_erp_features.py
+python scripts/training/ml2/train_ml2.py
+
+# ML3 (Feature store + XGBoost)
+python scripts/training/ml3/extract_ml3_features.py
+python scripts/training/ml3/train_ml3.py
+
+# DL1 (MS-CNN-BiGRU — Within, LOSO, CS5 clean & no_ica; thêm --mode pilot để chạy nhanh)
+python scripts/training/dl1/train_dl1.py --data-dir data/processed --results-dir results
+
+# DL2 (P300-ATCNet)
+python scripts/training/dl2/train_dl2.py
+python scripts/training/dl2/run_step5_full_train.py
+```
+
+### 4.3. Đánh giá, XAI & Biểu đồ (`scripts/evaluation/`, `scripts/xai_defense/`, `scripts/visualization/`)
+
+```powershell
+# Kiểm tra schema bàn giao & chạy thống kê so sánh RQ2
+python scripts/evaluation/validate_handover.py
+python scripts/evaluation/run_rq2_statistics.py
+
+# Đo độ trễ suy luận (single-trial latency)
+python scripts/evaluation/benchmark_latency.py
+python scripts/evaluation/benchmark_latency_ml2.py
+
+# Xuất biểu đồ bài báo
+python scripts/visualization/generate_figures.py
+python scripts/visualization/plot_ml2_figures.py
+python scripts/visualization/generate_figures_rq3_defense.py
+```
 
 ---
 
-## 🔄 5. Quy trình thực hiện (Pipeline)
+## 5. Kiểm thử (`tests/`)
 
-1. **Khám phá dữ liệu (`scripts/explore_data.py` / `notebooks/01_exploration.ipynb`)**:
-   - Kiểm tra thông tin kênh đo, tỷ lệ lấy mẫu, sự kiện (Events/Triggers: Target vs. Standard).
-2. **Tiền xử lý (`notebooks/02_preprocessing.ipynb` & `src/preprocessing/`)**:
-   - Lọc dải tần (Band-pass filter, e.g., 0.1 - 30 Hz), lọc Notching 50Hz.
-   - Loại bỏ artifacts bằng ICA hoặc ngưỡng biên độ.
-   - Cắt epoch (-200ms đến 800ms quanh kích thích) và hiệu chỉnh baseline.
-3. **Phân tích ERP (`notebooks/03_erp_analysis.ipynb`)**:
-   - Trực quan hóa hình thái sóng P300 (đỉnh dương xuất hiện khoảng 300 - 500ms sau kích thích mục tiêu, rõ nhất tại các điện cực đỉnh/trung tâm như Pz, Cz).
-4. **Phân loại Single-Trial**:
-   - **Machine Learning (`notebooks/04_standard_ml.ipynb`)**: Trích xuất đặc trưng thời gian - tần số, CSP (Common Spatial Pattern) kết hợp SVM / LDA / Random Forest.
-   - **Deep Learning (`notebooks/05_deep_learning.ipynb`)**: Huấn luyện các kiến trúc chuyên biệt cho EEG như EEGNet, ShallowFBCSPNet.
-5. **Đánh giá (`results/` & `reports/`)**:
-   - Cross-Validation (Within-subject và Cross-subject).
-   - Đánh giá qua các chỉ số: Balanced Accuracy, F1-Score, ROC-AUC.
+```powershell
+# Chạy toàn bộ unit tests
+pytest tests/unit
+
+# Chạy smoke test kiểm tra schema kết quả bàn giao
+pytest tests/smoke/smoke_test_results.py
+```

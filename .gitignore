@@ -35,12 +35,21 @@ results/checkpoints/*
 
 # Allow lightweight handover & paper figures (< 2 MB each), block heavy caches
 !results/handover_standard/
-!results/handover_standard/*.csv
-!results/handover_standard/*.npz
+!results/handover_standard/*/
+results/handover_standard/*/*
+!results/handover_standard/*/.gitkeep
+!results/handover_standard/*/*_per_fold.csv
+!results/handover_standard/*/*_preds.npz
+results/handover_standard/*.csv
+results/handover_standard/*.npz
 !results/figures/paper/
 !results/figures/paper/*.png
 !results/figures/paper/*.pdf
 !results/metrics/dl2/
+!results/metrics/dl1/
+results/metrics/dl1/*
+!results/metrics/dl1/*.json
+!results/metrics/dl1/handover_per_subject_summary_dl1.csv
 results/metrics/dl2/*
 !results/metrics/dl2/*.json
 !results/metrics/dl2/defense_toolkit/
@@ -49,6 +58,12 @@ results/metrics/dl2/*
 results/metrics/dl2/predictions_*.csv
 results/metrics/dl2/handover_predictions_*.csv
 results/metrics/dl2/xai_loso_cache.npz
+!results/metrics/ml2/
+results/metrics/ml2/*
+!results/metrics/ml2/*.json
+!results/metrics/ml2/ml2_*_summary.csv
+!results/metrics/ml2/erp_feature_stats.csv
+results/metrics/ml2/predictions_*.csv
 
 # ── Model weights / checkpoints ────────────────
 *.pt
@@ -78,3 +93,4 @@ env/
 # ── OS ─────────────────────────────────────────
 .DS_Store
 Thumbs.db
+smoke_test/00_colab_setup.ipynb

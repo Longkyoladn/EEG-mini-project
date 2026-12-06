@@ -1,5 +1,6 @@
-"""Các kiến trúc Deep Learning nhánh 2 cho phân loại single-trial EEG P300."""
+"""Các kiến trúc mô hình hiện có cho phân loại single-trial EEG P300."""
 
+from src.models.ms_cnn_bigru import MSCNNBiGRU
 from src.models.p300_atcnet import P300ATCNet
 
-__all__ = ["P300ATCNet"]
+__all__ = ["MSCNNBiGRU", "P300ATCNet"]
