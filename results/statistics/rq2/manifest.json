@@ -11,57 +11,71 @@
     {
       "model": "ML1",
       "protocol": "within",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ML1\\ml1_xdawn_lda_within_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\ML1\\ml1_xdawn_lda_within_per_fold.csv"
     },
     {
       "model": "ML2",
       "protocol": "within",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml2\\ml2_erp_svm_within_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\ml2\\ml2_erp_svm_within_per_fold.csv"
     },
     {
       "model": "ML3",
       "protocol": "within",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml3\\xgboost_within_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\ml3\\xgboost_within_per_fold.csv"
     },
     {
       "model": "DL1",
       "protocol": "within",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\DL1\\ms_cnn_bigru_within_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\DL1\\ms_cnn_bigru_within_per_fold.csv"
     },
     {
       "model": "DL2",
       "protocol": "within",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\dl2\\p300_atcnet_within_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\dl2\\p300_atcnet_within_per_fold.csv"
     },
     {
       "model": "ML1",
       "protocol": "loso",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ML1\\ml1_xdawn_lda_loso_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\ML1\\ml1_xdawn_lda_loso_per_fold.csv"
     },
     {
       "model": "ML2",
       "protocol": "loso",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml2\\ml2_erp_svm_loso_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\ml2\\ml2_erp_svm_loso_per_fold.csv"
     },
     {
       "model": "ML3",
       "protocol": "loso",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml3\\xgboost_loso_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\ml3\\xgboost_loso_per_fold.csv"
     },
     {
       "model": "DL1",
       "protocol": "loso",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\DL1\\ms_cnn_bigru_loso_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\DL1\\ms_cnn_bigru_loso_per_fold.csv"
     },
     {
       "model": "DL2",
       "protocol": "loso",
-      "path": "D:\\EEG-mini-project\\results\\handover_standard\\dl2\\p300_atcnet_loso_per_fold.csv"
+      "path": "T:\\EEG-mini-project\\results\\handover_standard\\dl2\\p300_atcnet_loso_per_fold.csv"
     }
   ],
   "alpha": 0.05,
   "cohort_exclusions": {
-    "full39": []
+    "full39": [],
+    "drop37": [
+      "sub-07",
+      "sub-10"
+    ],
+    "hit31": [
+      "sub-01",
+      "sub-07",
+      "sub-08",
+      "sub-09",
+      "sub-10",
+      "sub-25",
+      "sub-29",
+      "sub-30"
+    ]
   },
   "holm_family": "10 pairs per protocol/metric/cohort",
   "wilcoxon": {
@@ -70,7 +84,7 @@
     "difference_decimals": 12
   },
   "versions": {
-    "pandas": "3.1.1",
-    "scipy": "1.17.1"
+    "pandas": "2.3.3",
+    "scipy": "1.16.3"
   }
 }
