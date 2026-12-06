@@ -1,0 +1,76 @@
+{
+  "question": "Does Deep Learning outperform traditional Machine Learning in single-trial classification?",
+  "models": {
+    "ML1": "ml1_xdawn_lda",
+    "ML2": "ml2_erp_svm",
+    "ML3": "xgboost",
+    "DL1": "ms_cnn_bigru",
+    "DL2": "p300_atcnet"
+  },
+  "sources": [
+    {
+      "model": "ML1",
+      "protocol": "within",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ML1\\ml1_xdawn_lda_within_per_fold.csv"
+    },
+    {
+      "model": "ML2",
+      "protocol": "within",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml2\\ml2_erp_svm_within_per_fold.csv"
+    },
+    {
+      "model": "ML3",
+      "protocol": "within",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml3\\xgboost_within_per_fold.csv"
+    },
+    {
+      "model": "DL1",
+      "protocol": "within",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\DL1\\ms_cnn_bigru_within_per_fold.csv"
+    },
+    {
+      "model": "DL2",
+      "protocol": "within",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\dl2\\p300_atcnet_within_per_fold.csv"
+    },
+    {
+      "model": "ML1",
+      "protocol": "loso",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ML1\\ml1_xdawn_lda_loso_per_fold.csv"
+    },
+    {
+      "model": "ML2",
+      "protocol": "loso",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml2\\ml2_erp_svm_loso_per_fold.csv"
+    },
+    {
+      "model": "ML3",
+      "protocol": "loso",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\ml3\\xgboost_loso_per_fold.csv"
+    },
+    {
+      "model": "DL1",
+      "protocol": "loso",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\DL1\\ms_cnn_bigru_loso_per_fold.csv"
+    },
+    {
+      "model": "DL2",
+      "protocol": "loso",
+      "path": "D:\\EEG-mini-project\\results\\handover_standard\\dl2\\p300_atcnet_loso_per_fold.csv"
+    }
+  ],
+  "alpha": 0.05,
+  "cohort_exclusions": {
+    "full39": []
+  },
+  "holm_family": "10 pairs per protocol/metric/cohort",
+  "wilcoxon": {
+    "alternative": "two-sided",
+    "method": "approx",
+    "difference_decimals": 12
+  },
+  "versions": {
+    "pandas": "3.1.1",
+    "scipy": "1.17.1"
+  }
+}

@@ -10,7 +10,7 @@ Chạy tuần tự theo thứ tự ưu tiên với `--epochs 80 --patience 15 --
 Sau khi train xong:
   - Kiểm tra toàn vẹn 20,886 dòng dự đoán khớp 100% `data/processed/metadata.csv`, không NaN/Inf, threshold in [0.05, 0.95].
   - Xuất `handover_predictions_dl2_within.csv`, `handover_predictions_dl2_loso.csv`, `handover_per_subject_summary_dl2.csv` tại `results/metrics/dl2/`.
-  - Sinh báo cáo `reports/STEP5_FULL_RESULTS.md` gồm 4 bảng chuẩn.
+  - Sinh báo cáo `reports/experiments/STEP5_FULL_RESULTS.md` gồm 4 bảng chuẩn.
 """
 
 from __future__ import annotations
@@ -310,7 +310,7 @@ def generate_step5_report(
     audit_csv_path: Path,
     report_path: Path,
 ) -> Path:
-    """Sinh báo cáo `reports/STEP5_FULL_RESULTS.md` gồm đúng 4 bảng phân tích."""
+    """Sinh báo cáo `reports/experiments/STEP5_FULL_RESULTS.md` gồm đúng 4 bảng phân tích."""
     loaded: Dict[str, Dict[str, Any]] = {
         "ws_atc": _load_json(metrics_dir / "metrics_dl2_ws_p300_atcnet.json"),
         "loso_atc": _load_json(metrics_dir / "metrics_dl2_loso_p300_atcnet.json"),
@@ -547,9 +547,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     parser.add_argument("--data-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
-    parser.add_argument("--report-path", type=Path, default=Path("reports/STEP5_FULL_RESULTS.md"))
+    parser.add_argument("--report-path", type=Path, default=Path("reports/experiments/STEP5_FULL_RESULTS.md"))
     parser.add_argument(
-        "--audit-csv", type=Path, default=Path("reports/audit_per_subject.csv")
+        "--audit-csv", type=Path, default=Path("reports/data_audit/audit_per_subject.csv")
     )
     parser.add_argument("--report-only", action="store_true")
     args = parser.parse_args(argv)
