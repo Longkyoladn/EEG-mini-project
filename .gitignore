@@ -28,8 +28,6 @@ data/processed/*.npy
 # ── Results (keep .gitkeep & lightweight handover/paper artifacts) ──
 results/*
 !results/*/
-results/*/*
-!results/*/.gitkeep
 results/checkpoints/*
 !results/checkpoints/.gitkeep
 
