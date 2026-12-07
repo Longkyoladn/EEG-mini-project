@@ -207,7 +207,7 @@ def _handover(results_dir, label, bundle, metrics, predictions):
         raise ValueError(f"{label}: dự đoán thiếu hoặc trùng trial")
     aligned = indexed.loc[ids]
     directory = results_dir / "metrics" / "dl1"
-    handover = results_dir / "handover_standard"
+    handover = results_dir / "handover_standard" / "DL1"
     handover.mkdir(parents=True, exist_ok=True)
     prefix = f"ms_cnn_bigru_{label}"
     scores = pd.DataFrame(metrics).rename(columns={"balanced_accuracy": "bal_acc"})
@@ -252,7 +252,7 @@ def _save_experiment(results_dir, experiment, config, bundle, results, mode, run
 
 def _restore_handover(results_dir, experiment, bundle, folds, results):
     label = experiment.label
-    handover = results_dir / "handover_standard"
+    handover = results_dir / "handover_standard" / "DL1"
     prefix = f"ms_cnn_bigru_{label}"
     paths = (
         results_dir / "metrics" / "dl1" / f"handover_predictions_dl1_{label}.csv",
@@ -334,7 +334,7 @@ def _save_subject_summary(results_dir, data_dir, trial_uid_sha256):
     qc = data_dir / "preprocessing_qc_summary.csv"
     if qc.is_file():
         summary = summary.join(pd.read_csv(qc).set_index("subject_id")[["n_clean_epochs_kept", "n_frequent", "n_target", "drop_rate_pct"]])
-    audit = REPO_DIR / "reports" / "audit_per_subject.csv"
+    audit = REPO_DIR / "reports" / "data_audit" / "audit_per_subject.csv"
     if audit.is_file():
         summary = summary.join(pd.read_csv(audit).set_index("subject_id")[["hit_rate_pct"]])
     summary.to_csv(directory / "handover_per_subject_summary_dl1.csv")

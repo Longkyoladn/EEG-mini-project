@@ -24,9 +24,11 @@ Tập chính dùng các trial Frequent trả lời đúng bằng cách không nh
 Các bảng Within và LOSO dùng tập sạch đủ 39 người. Với Within, lấy trung bình 5 điểm fold của từng người trước, sau đó tính trung bình và độ lệch chuẩn (SD) giữa 39 người. Với LOSO, mỗi người đóng góp một điểm test. Cách tổng hợp này cho mỗi người trọng số bằng nhau dù số epoch giữ lại khác nhau. Bảng CS5 lấy trung bình qua 5 fold. [Mã tạo tập chia](../../scripts/data/generate_splits.py) · [Kết quả theo fold](../../results/handover_standard)
 
 - **ROC-AUC** là tiêu chí xếp hạng chính trong báo cáo này. Chỉ số đo khả năng cho Target điểm cao hơn Frequent khi xét một cặp trial thuộc hai lớp. Mốc xếp hạng ngẫu nhiên là 0,50.
-- **PR-AUC** cho biết mô hình duy trì precision của Target ra sao khi tăng recall. Nhánh DL2 tính chỉ số này bằng average precision. Tỷ lệ Target khoảng 0,1365 là mốc tham chiếu cho toàn tập sạch, còn mốc của mỗi người phụ thuộc tỷ lệ Target riêng.
+- **PR-AUC** cho biết mô hình duy trì precision của Target ra sao khi tăng recall. Cả 5 nhánh đều tính chỉ số này bằng average precision (`average_precision_score`). Tỷ lệ Target khoảng 0,1365 là mốc tham chiếu cho toàn tập sạch, còn mốc của mỗi người phụ thuộc tỷ lệ Target riêng.
 - **Sensitivity** là tỷ lệ Target được phát hiện. **Specificity** là tỷ lệ Frequent được nhận đúng. **Balanced Accuracy** là trung bình cộng của hai tỷ lệ này nên hai lớp có trọng số bằng nhau.
-- **F1-Target** là trung bình điều hòa của precision và recall cho Target. Precision trả lời câu hỏi “Trong các trial máy báo Target, bao nhiêu thật sự là Target?”. Với DL2, ngưỡng được chọn trên validation rồi dùng để chấm test. [Mã tính chỉ số và chọn ngưỡng](../../src/evaluation/metrics.py)
+- **F1-Target** là trung bình điều hòa của precision và recall cho Target. Precision trả lời câu hỏi “Trong các trial máy báo Target, bao nhiêu thật sự là Target?”.
+
+**Quy tắc chọn ngưỡng giữa 5 mô hình.** Bốn nhánh **ML2, ML3, DL1 và DL2** đều chọn ngưỡng tối ưu **Balanced Accuracy** trong đoạn `[0,05; 0,95]` trên tập validation (qua hàm `find_optimal_threshold`) rồi giữ cố định ngưỡng đó để chấm test. Do dữ liệu lệch lớp `6,33 / 1`, việc tối ưu Balanced Accuracy ưu tiên nâng Sensitivity nên có thể phát sinh nhiều báo nhầm hơn, kéo giảm Precision và F1-Target. Riêng **ML1 (`xDAWN + LDA`)** đặt phân bố tiên nghiệm cân bằng `priors=[0,5; 0,5]` trong bộ phân loại và dùng **ngưỡng cố định `0,5`** trên xác suất hậu nghiệm để chấm test. Vì vậy, **ROC-AUC** và **PR-AUC** (không phụ thuộc ngưỡng) phản ánh trực tiếp khả năng xếp hạng trên cùng thước đo cho cả 5 mô hình, còn các chỉ số nhị phân chịu tác động kết hợp của mô hình và cách đặt ngưỡng. [Mã tính chỉ số và chọn ngưỡng](../../src/evaluation/metrics.py) · [Cấu hình ML1](../../scripts/training/ml1/spatial_linear.py) · [Notebook ML1](../../notebooks/ml1_spatial_linear.ipynb)
 
 ## 3. Within-Subject — dự đoán trial mới của người đã biết
 
@@ -40,7 +42,7 @@ Mỗi ô là trung bình ± SD giữa 39 người. Số in đậm là trung bìn
 | DL1 · MS-CNN + BiGRU | 0,9595 ± 0,0462 | 0,8996 ± 0,0591 | 0,8717 ± 0,1130 | 0,7903 ± 0,1107 | 0,8500 ± 0,0908 | 0,9492 ± 0,0346 |
 | DL2 · P300-ATCNet | 0,9622 ± 0,0446 | **0,9036 ± 0,0621** | **0,8804 ± 0,1192** | 0,7884 ± 0,1285 | **0,8671 ± 0,0854** | 0,9402 ± 0,0501 |
 
-**XGBoost dẫn đầu theo ROC-AUC** và hơn P300-ATCNet khoảng 0,0031. Nếu mục tiêu là đưa ra quyết định nhị phân với trọng số ngang nhau cho hai lớp, **P300-ATCNet có Balanced Accuracy cao nhất** (0,9036). Vì vậy, câu trả lời cho “tốt nhất” cần đi kèm chỉ số đã chọn. Đây là thứ hạng quan sát theo trung bình. [Kết quả theo fold của 5 mô hình](../../results/handover_standard)
+**XGBoost dẫn đầu theo ROC-AUC** và hơn P300-ATCNet khoảng 0,0031. Nếu mục tiêu là đưa ra quyết định nhị phân với trọng số ngang nhau cho hai lớp, **P300-ATCNet có Balanced Accuracy cao nhất** (0,9036). Ở các chỉ số phụ thuộc ngưỡng, **xDAWN + LDA** đạt F1-Target (`0,7951`) và Specificity (`0,9848`) cao nhất nhưng Sensitivity thấp nhất (`0,7460`), phản ánh ngưỡng cố định `0,5` bảo thủ hơn đối với lớp Target so với bốn mô hình tối ưu Balanced Accuracy trên validation. Vì vậy, câu trả lời cho “tốt nhất” cần đi kèm chỉ số và quy tắc ngưỡng đã chọn; thứ hạng trên đây dựa vào trung bình mẫu 39 người. [Kết quả theo fold của 5 mô hình](../../results/handover_standard) · [Biểu đồ phân phối ROC-AUC và Balanced Accuracy (Fig. 3)](../../results/figures/paper/fig3_benchmark_rq1_rq2.png)
 
 ## 4. Cross-Subject LOSO — dự đoán cho người mới
 
@@ -52,7 +54,7 @@ Mỗi ô là trung bình ± SD giữa 39 người. Số in đậm là trung bìn
 | DL1 · MS-CNN + BiGRU | 0,9746 ± 0,0320 | 0,9088 ± 0,0674 | 0,9064 ± 0,0913 | **0,7758 ± 0,1117** | 0,8832 ± 0,1415 | **0,9343 ± 0,0579** |
 | DL2 · P300-ATCNet | **0,9778 ± 0,0295** | **0,9147 ± 0,0633** | **0,9167 ± 0,0887** | 0,7692 ± 0,1162 | **0,9066 ± 0,1268** | 0,9229 ± 0,0631 |
 
-**P300-ATCNet dẫn đầu theo cả ROC-AUC và Balanced Accuracy.** Mô hình đứng thứ hai theo ROC-AUC là MS-CNN + BiGRU (0,9746), chênh khoảng 0,0032. Độ lớn của chênh lệch này mô tả thứ hạng trên mẫu 39 người. Kết luận về ý nghĩa thống kê cần dựa vào so sánh ghép cặp theo người.
+**P300-ATCNet dẫn đầu theo cả ROC-AUC và Balanced Accuracy.** Mô hình đứng thứ hai theo ROC-AUC là MS-CNN + BiGRU (0,9746), chênh khoảng 0,0032. Độ lớn của chênh lệch này mô tả thứ hạng trên mẫu 39 người. Kết luận về ý nghĩa thống kê cần dựa vào so sánh ghép cặp theo người (trong kiểm định Friedman + Wilcoxon hiệu chỉnh Holm, chênh lệch ROC-AUC giữa P300-ATCNet và MS-CNN + BiGRU có `p_Holm = 0,0633`, chưa đủ bằng chứng phân biệt thống kê ở mức α = 0,05). [Kiểm định ghép cặp theo người](../../results/statistics/rq2/RQ2_REPORT.md) · [Biểu đồ so sánh 5 mô hình (Fig. 3)](../../results/figures/paper/fig3_benchmark_rq1_rq2.png) · [Đường cong ROC và PR LOSO (Fig. 3b)](../../results/figures/paper/fig3b_roc_pr_curves.png)
 
 Ở ngưỡng đã chọn, các tỷ lệ trung bình của P300-ATCNet tương ứng với việc phát hiện khoảng **91 trên 100 Target** và báo nhầm khoảng **8 trên 100 Frequent**. Vì Frequent nhiều hơn Target, số lần báo nhầm vẫn ảnh hưởng đến F1-Target dù ROC-AUC cao. Hiệu năng cũng thay đổi theo người. Chẳng hạn, F1-Target của P300-ATCNet đạt 0,9059 ở `sub-31` và 0,4409 ở `sub-07`. Các số trung bình trong bảng là mô tả cho cả nhóm. [Điểm theo người, bảng 4](STEP5_FULL_RESULTS.md)
 

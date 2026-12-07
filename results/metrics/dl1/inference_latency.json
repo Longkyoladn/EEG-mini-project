@@ -1,0 +1,42 @@
+{
+  "protocol": "single_trial_inference_latency",
+  "batch_size": 1,
+  "input_shape": [
+    1,
+    127,
+    251
+  ],
+  "n_warmup": 50,
+  "n_runs": 500,
+  "torch_version": "2.14.0+cpu",
+  "cuda_available": false,
+  "gpu_name": null,
+  "cpu_name": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+  "torch_num_threads": 4,
+  "python_version": "3.14.0",
+  "benchmarks": [
+    {
+      "model_name": "MS-CNN-BiGRU",
+      "device": "cpu",
+      "device_name": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+      "n_params": 28103,
+      "batch_size": 1,
+      "input_shape": [
+        1,
+        127,
+        251
+      ],
+      "n_warmup": 50,
+      "n_runs": 500,
+      "mean_ms": 17.264774599927478,
+      "std_ms": 2.968804883847851,
+      "median_ms": 16.94465000036871,
+      "p95_ms": 22.84572999742522,
+      "p99_ms": 26.423879000285524,
+      "min_ms": 9.452400001464412,
+      "max_ms": 29.335100000025705,
+      "iqr_ms": 2.951524995296495,
+      "throughput_epochs_per_sec": 57.92140489364979
+    }
+  ]
+}
