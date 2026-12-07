@@ -37,7 +37,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--report-path",
         type=Path,
-        default=Path("reports/STEP6_XAI_RQ3_REPORT.md"),
+        default=Path("reports/xai_defense/STEP6_XAI_RQ3_REPORT.md"),
         help="Đường dẫn xuất báo cáo Markdown Bước 6.",
     )
     parser.add_argument(

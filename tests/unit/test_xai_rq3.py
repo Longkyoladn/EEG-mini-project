@@ -332,7 +332,7 @@ def test_paper_figures_300dpi(tmp_path: Path) -> None:
 
 def test_step68_handover_splits_latency_and_fig3b() -> None:
     """Kiểm tra chuẩn bàn giao Đề cương Mục 3.5/3.6, 3 file splits rời & fig3b_roc_pr_curves."""
-    handover_dir = Path("results/handover_standard")
+    handover_dir = Path("results/handover_standard/dl2")
     splits_dir = Path("splits")
     latency_path = Path("results/metrics/dl2/inference_latency.json")
     meta_df = pd.read_csv(DATA_DIR / "metadata.csv")

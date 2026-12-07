@@ -676,16 +676,6 @@ def _load_preds_csv(csv_path: Path) -> Dict[str, np.ndarray]:
     return out
 
 
-def _format_npz_label(stem: str) -> str:
-    clean = stem.replace("_preds", "")
-    mapping = {
-        "p300_atcnet_within": "P300-ATCNet Within (5-Fold)",
-        "p300_atcnet_loso": "P300-ATCNet LOSO (39 Subs)",
-        "p300_atcnet_cs5_clean": "P300-ATCNet CS5 (Clean)",
-    }
-    return mapping.get(clean, clean.replace("_", " ").title())
-
-
 def _compute_roc_pr_summary(
     payload: Dict[str, np.ndarray],
     grid: np.ndarray,
