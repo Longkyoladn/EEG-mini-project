@@ -1,8 +1,8 @@
-"""CLI xuất trọn bộ 6 biểu đồ chuẩn bài báo (300 DPI PNG + Vector PDF).
+"""CLI xuất trọn bộ biểu đồ chuẩn bài báo (300 DPI PNG + Vector PDF).
 
 Ví dụ:
-    py -3.14 scripts/evaluation/generate_figures.py
-    py -3.14 scripts/evaluation/generate_figures.py --external-results-dir results/handover_all
+    python scripts/visualization/generate_figures.py
+    python scripts/visualization/generate_figures.py --only fig3 fig3b
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from src.evaluation.visualization import generate_all_paper_figures
 
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Xuất trọn bộ 6 biểu đồ chuẩn bài báo (300 DPI) vào results/figures/paper/."
+        description="Xuất trọn bộ biểu đồ chuẩn bài báo (300 DPI) vào results/figures/paper/."
     )
     parser.add_argument(
         "--data-dir",
@@ -39,13 +39,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--figures-dir",
         type=Path,
         default=Path("results/figures/paper"),
-        help="Thư mục xuất 6 biểu đồ (mặc định: results/figures/paper).",
+        help="Thư mục xuất biểu đồ (mặc định: results/figures/paper).",
+    )
+    parser.add_argument(
+        "--handover-dir",
+        type=Path,
+        default=Path("results/handover_standard"),
+        help="Thư mục gốc chứa các file bàn giao 5 mô hình (mặc định: results/handover_standard).",
     )
     parser.add_argument(
         "--external-results-dir",
         type=Path,
         default=None,
-        help="Thư mục tùy chọn chứa *_per_fold.csv & *_preds.npz của các nhánh khác cho Fig 3 & Fig 3b.",
+        help="Thư mục tùy chọn ghi đè *_per_fold.csv & *_preds.npz cho Fig 3 & Fig 3b.",
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        default=None,
+        choices=["fig1", "fig2", "fig3", "fig3b", "fig4", "fig5", "fig6"],
+        help="Chỉ xuất các biểu đồ được chọn (ví dụ: --only fig3 fig3b).",
     )
     return parser
 
@@ -58,6 +71,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         metrics_dir=args.metrics_dir,
         figures_dir=args.figures_dir,
         external_results_dir=args.external_results_dir,
+        handover_dir=args.handover_dir,
+        only=args.only,
     )
     return 0
 
