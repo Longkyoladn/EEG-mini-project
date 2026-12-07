@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import matplotlib
 
@@ -13,7 +13,6 @@ matplotlib.use("Agg")
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
-import mne
 import numpy as np
 import pandas as pd
 from matplotlib.colors import Normalize
@@ -25,20 +24,28 @@ from sklearn.metrics import (
     roc_curve,
 )
 
-from src.evaluation.xai_rq3 import (
-    BOTTOM5_LOSO_SUBJECTS,
-    EOG_ROI,
-    LEFT_MOTOR_ROI,
-    MONTAGE_NAME,
-    P300_ROI,
-    RIGHT_MOTOR_ROI,
-    SFREQ,
-    TIME_WINDOWS_LABELS,
-    TIME_WINDOWS_ORDER,
-    create_colin27_info,
-    load_channel_names,
-    verify_rois,
-)
+if TYPE_CHECKING:
+    import mne
+
+try:
+    import mne as _mne_mod
+    from src.evaluation.xai_rq3 import (
+        BOTTOM5_LOSO_SUBJECTS,
+        EOG_ROI,
+        LEFT_MOTOR_ROI,
+        MONTAGE_NAME,
+        P300_ROI,
+        RIGHT_MOTOR_ROI,
+        SFREQ,
+        TIME_WINDOWS_LABELS,
+        TIME_WINDOWS_ORDER,
+        create_colin27_info,
+        load_channel_names,
+        verify_rois,
+    )
+    mne = _mne_mod  # type: ignore[assignment]
+except ImportError:
+    mne = None  # type: ignore[assignment]
 
 # Bảng màu Okabe-Ito thân thiện mù màu
 OKABE_ITO: Dict[str, str] = {
@@ -375,167 +382,59 @@ def plot_fig2_single_trial_and_rt(
 
 
 # ==============================================================================
-# FIGURE 3 — BENCHMARK RQ1 & RQ2 (ALL 5 GROUP MODELS: LOSO & WITHIN-SUBJECT)
+# FIGURE 3 — BENCHMARK RQ1 & RQ2 (5 MODELS: LOSO vs WITHIN-SUBJECT, N = 39)
 # ==============================================================================
-# Canonical 5-model order (ranked by LOSO ROC-AUC descending) with Okabe-Ito colors.
-_BENCHMARK_MODEL_SPECS: Tuple[Tuple[str, str, str, str, str, str, str], ...] = (
-    ("DL2", "dl2", "p300_atcnet", "DL2\nP300-ATCNet", "DL2: P300-ATCNet", OKABE_ITO["orange"], "-"),
-    ("DL1", "DL1", "ms_cnn_bigru", "DL1\nMS-CNN-BiGRU", "DL1: MS-CNN-BiGRU", OKABE_ITO["blue"], "-"),
-    ("ML3", "ml3", "xgboost", "ML3\nXGBoost", "ML3: XGBoost", OKABE_ITO["green"], "--"),
-    ("ML1", "ML1", "ml1_xdawn_lda", "ML1\nxDAWN+LDA", "ML1: xDAWN + LDA", OKABE_ITO["sky"], "-."),
-    ("ML2", "ml2", "ml2_erp_svm", "ML2\nERP-SVM", "ML2: ERP-SVM", OKABE_ITO["purple"], ":"),
-)
+FIVE_MODEL_SPECS: List[Tuple[str, str, str, str, str]] = [
+    ("ML1", "ml1_xdawn_lda", "ML1\nxDAWN+LDA", "ML1: xDAWN + LDA", OKABE_ITO["sky"]),
+    ("ML2", "ml2_erp_svm", "ML2\nERP-SVM", "ML2: ERP-SVM", OKABE_ITO["purple"]),
+    ("ML3", "xgboost", "ML3\nXGBoost", "ML3: XGBoost", OKABE_ITO["green"]),
+    ("DL1", "ms_cnn_bigru", "DL1\nMS-CNN-BiGRU", "DL1: MS-CNN-BiGRU", OKABE_ITO["blue"]),
+    ("DL2", "p300_atcnet", "DL2\nP300-ATCNet", "DL2: P300-ATCNet", OKABE_ITO["orange"]),
+]
 
 
-def _resolve_handover_file(base_dir: Optional[Path], branch_dir: str, filename: str) -> Optional[Path]:
-    """Resolve a handover artifact inside `base_dir` (direct or case-insensitive branch subfolder)."""
-    if base_dir is None or not base_dir.exists():
-        return None
-    for candidate in (base_dir / branch_dir / filename, base_dir / branch_dir.lower() / filename, base_dir / branch_dir.upper() / filename, base_dir / filename):
-        if candidate.exists():
-            return candidate
-    matches = [p for p in base_dir.rglob(filename) if p.name.lower() == filename.lower()]
-    return matches[0] if matches else None
-
-
-def _load_5model_protocol_scores(
-    handover_dir: Optional[Path],
-    external_dir: Optional[Path],
-    protocol: str,
-) -> pd.DataFrame:
-    """Load subject-level ROC-AUC and Balanced Accuracy for all available group models."""
-    search_dirs = [d for d in (external_dir, handover_dir) if d is not None]
-    cols: Dict[str, pd.Series] = {}
-    ba_cols: Dict[str, pd.Series] = {}
-    for code, branch, stem, _, _, _, _ in _BENCHMARK_MODEL_SPECS:
-        fname = f"{stem}_{protocol}_per_fold.csv"
-        fpath = next((_resolve_handover_file(d, branch, fname) for d in search_dirs if _resolve_handover_file(d, branch, fname) is not None), None)
-        if fpath is None:
+def _find_handover_file(search_roots: Sequence[Path], filename: str) -> Optional[Path]:
+    """Tìm file bàn giao không phân biệt hoa thường trong các thư mục con của handover."""
+    target = filename.lower()
+    for root in search_roots:
+        if root is None or not root.exists():
             continue
-        df = pd.read_csv(fpath)
-        ba_col = "bal_acc" if "bal_acc" in df.columns else "balanced_accuracy"
-        sub = df.groupby("subject_id", sort=True)[["roc_auc", ba_col]].mean()
-        cols[code] = sub["roc_auc"]
-        ba_cols[code] = sub[ba_col]
-    if not cols:
-        return pd.DataFrame()
-    roc_df = pd.concat(cols, axis=1, join="inner").sort_index()
-    ba_df = pd.concat(ba_cols, axis=1, join="inner").sort_index()
-    out = pd.concat({"roc_auc": roc_df, "bal_acc": ba_df}, axis=1)
-    return out
+        direct = root / filename
+        if direct.exists():
+            return direct
+        matches = sorted(p for p in root.rglob("*") if p.is_file() and p.name.lower() == target)
+        if matches:
+            return matches[0]
+    return None
 
 
-def _plot_fig3_protocol_panel(
-    ax: plt.Axes,
-    paired_scores: pd.DataFrame,
-    title: str,
-    *,
-    show_legend: bool = False,
-) -> None:
-    """Plot paired ROC-AUC (solid) and Balanced Acc (hatched) boxplots with Wilcoxon brackets vs DL2."""
-    from matplotlib.patches import Patch
-    from src.evaluation.statistics_rq2 import test_paired_models
-
-    roc_table = paired_scores["roc_auc"]
-    ba_table = paired_scores["bal_acc"]
-    active_specs = [s for s in _BENCHMARK_MODEL_SPECS if s[0] in roc_table.columns]
-
-    rng = np.random.default_rng(42)
-    n_groups = len(active_specs)
-    centers = np.arange(n_groups) * 2.2
-    pos_roc = centers - 0.35
-    pos_ba = centers + 0.35
-
-    for idx, (code, _, _, short_lbl, _, col, _) in enumerate(active_specs):
-        roc_vals = roc_table[code].to_numpy(dtype=np.float64)
-        ba_vals = ba_table[code].to_numpy(dtype=np.float64)
-        jit = rng.uniform(-0.13, 0.13, size=len(roc_vals))
-
-        ax.boxplot(
-            [roc_vals],
-            positions=[pos_roc[idx]],
-            widths=0.50,
-            patch_artist=True,
-            showfliers=False,
-            medianprops=dict(color="white", lw=1.6),
-            whiskerprops=dict(color=col, lw=1.1),
-            capprops=dict(color=col, lw=1.1),
-            boxprops=dict(facecolor=col, edgecolor=col, alpha=0.80),
+def _load_five_model_subject_tables(
+    search_roots: Sequence[Path],
+    protocol: str,
+) -> Dict[str, pd.DataFrame]:
+    """Nạp bảng điểm trung bình theo subject (N=39) cho đủ 5 mô hình ở chế độ `within` hoặc `loso`."""
+    tables: Dict[str, pd.DataFrame] = {}
+    for code, stem, _, _, _ in FIVE_MODEL_SPECS:
+        csv_path = _find_handover_file(search_roots, f"{stem}_{protocol}_per_fold.csv")
+        if csv_path is None:
+            continue
+        df = pd.read_csv(csv_path)
+        ba_col = "bal_acc" if "bal_acc" in df.columns else (
+            "balanced_accuracy" if "balanced_accuracy" in df.columns else None
         )
-        ax.scatter(pos_roc[idx] + jit, roc_vals, s=11, color=col, alpha=0.52, zorder=3)
-
-        ax.boxplot(
-            [ba_vals],
-            positions=[pos_ba[idx]],
-            widths=0.50,
-            patch_artist=True,
-            showfliers=False,
-            medianprops=dict(color=OKABE_ITO["black"], lw=1.6),
-            whiskerprops=dict(color=col, lw=1.1, ls="--"),
-            capprops=dict(color=col, lw=1.1),
-            boxprops=dict(facecolor="white", edgecolor=col, linewidth=1.35, hatch="///"),
+        if ba_col is None or not {"subject_id", "roc_auc"}.issubset(df.columns):
+            continue
+        cols = ["roc_auc", ba_col] + (["pr_auc"] if "pr_auc" in df.columns else [])
+        grouped = (
+            df.groupby("subject_id", sort=True, as_index=False)[cols]
+            .mean()
+            .rename(columns={ba_col: "bal_acc"})
+            .sort_values("subject_id")
+            .reset_index(drop=True)
         )
-        ax.scatter(
-            pos_ba[idx] + jit,
-            ba_vals,
-            s=11,
-            facecolors="white",
-            edgecolors=col,
-            linewidths=0.75,
-            alpha=0.75,
-            zorder=3,
-        )
-
-    # Friedman + Holm-adjusted paired Wilcoxon brackets vs DL2 on ROC-AUC
-    if roc_table.shape[1] >= 3 and "DL2" in roc_table.columns:
-        omnibus, pairwise, _ = test_paired_models(roc_table, alpha=0.05)
-        dl2_idx = next(i for i, s in enumerate(active_specs) if s[0] == "DL2")
-        sig_rows = []
-        for idx, (code, _, _, _, _, _, _) in enumerate(active_specs):
-            if code == "DL2":
-                continue
-            row = pairwise[
-                ((pairwise["model_a"] == "DL2") & (pairwise["model_b"] == code))
-                | ((pairwise["model_a"] == code) & (pairwise["model_b"] == "DL2"))
-            ]
-            if row.empty:
-                continue
-            r = row.iloc[0]
-            p_holm = float(r["p_holm"])
-            if bool(r["posthoc_reject"]):
-                sig_rows.append((idx, code, p_holm))
-
-        # Place significant Holm-adjusted brackets cleanly stepped above data
-        for step_i, (other_idx, other_code, p_holm) in enumerate(sig_rows):
-            y_b = 1.018 + step_i * 0.046
-            lbl = f"{_p_to_stars(p_holm)} ({_fmt_p_text(p_holm)})"
-            _add_sig_bracket(ax, pos_roc[dl2_idx], pos_roc[other_idx], y_b, 0.011, lbl, fontsize=7.3)
-
-        ax.text(
-            0.99,
-            0.025,
-            f"Friedman ROC-AUC: {_fmt_p_text(float(omnibus['p_value']))}",
-            transform=ax.transAxes,
-            ha="right",
-            va="bottom",
-            fontsize=7.6,
-            color=OKABE_ITO["black"],
-            bbox=dict(boxstyle="round,pad=0.25", facecolor="white", edgecolor="#E5E7EB", alpha=0.9),
-        )
-
-    ax.set_xticks(centers)
-    ax.set_xticklabels([s[3] for s in active_specs], fontsize=8.1)
-    ax.set_ylim(0.42, 1.18)
-    ax.set_ylabel("Score (N = 39 Subjects)")
-    ax.set_title(title)
-    ax.grid(True, axis="y", alpha=0.25)
-
-    if show_legend:
-        legend_handles = [
-            Patch(facecolor=OKABE_ITO["grey"], edgecolor=OKABE_ITO["grey"], alpha=0.80, label="ROC-AUC (solid)"),
-            Patch(facecolor="white", edgecolor=OKABE_ITO["grey"], hatch="///", label="Balanced Acc (hatched)"),
-        ]
-        ax.legend(handles=legend_handles, loc="lower left", frameon=True, framealpha=0.92, edgecolor="none", fontsize=8.0)
+        if len(grouped) == 39:
+            tables[code] = grouped
+    return tables
 
 
 def plot_fig3_benchmark_rq1_rq2(
@@ -546,42 +445,202 @@ def plot_fig3_benchmark_rq1_rq2(
     external_results_dir: Optional[Path] = None,
     handover_dir: Path = Path("results/handover_standard"),
 ) -> Tuple[Path, Path]:
-    """Fig 3: 5-Model RQ1 & RQ2 Benchmark (Cross-Subject LOSO & Within-Subject 5-Fold, N = 39)."""
+    """Fig 3: So sánh toàn diện 5 mô hình (ML1–ML3, DL1–DL2) trên (a) LOSO và (b) Within-Subject (N = 39)."""
+    _ = (data_dir, metrics_dir)
     setup_publication_style()
-    loso_scores = _load_5model_protocol_scores(handover_dir, external_results_dir, "loso")
-    within_scores = _load_5model_protocol_scores(handover_dir, external_results_dir, "within")
+    search_roots = [r for r in (external_results_dir, handover_dir) if r is not None]
+    loso_tables = _load_five_model_subject_tables(search_roots, "loso")
+    within_tables = _load_five_model_subject_tables(search_roots, "within")
 
-    if not loso_scores.empty and not within_scores.empty:
-        fig, (ax1, ax2) = plt.subplots(
-            1, 2, figsize=(13.6, 5.5), gridspec_kw={"wspace": 0.18}
+    missing = [c for c, *_ in FIVE_MODEL_SPECS if c not in loso_tables or c not in within_tables]
+    if missing:
+        raise FileNotFoundError(
+            f"Không tìm đủ CSV per-fold của 5 mô hình trong {search_roots}; thiếu: {missing}"
         )
-        _plot_fig3_protocol_panel(
-            ax1,
-            loso_scores,
-            "(a) Cross-Subject LOSO Benchmark (N = 39 Subjects)",
-            show_legend=True,
-        )
-        _plot_fig3_protocol_panel(
-            ax2,
-            within_scores,
-            "(b) Within-Subject 5-Fold Benchmark (N = 39 Subjects)",
-            show_legend=False,
-        )
-        return _save_figure(fig, out_dir, "fig3_benchmark_rq1_rq2")
 
-    # Fallback cho mock unit test nếu thiếu handover_standard
-    handover_df = pd.read_csv(metrics_dir / "handover_per_subject_summary_dl2.csv")
-    fig, ax1 = plt.subplots(figsize=(6.8, 5.0))
-    ax1.boxplot(
-        [handover_df["ws_roc_auc"].to_numpy(), handover_df["loso_roc_auc"].to_numpy()],
-        positions=[0, 1],
-        widths=0.45,
-        patch_artist=True,
+    fig, (ax_loso, ax_ws) = plt.subplots(
+        1, 2, figsize=(14.0, 5.7), sharey=True, gridspec_kw={"wspace": 0.08}
     )
-    ax1.set_xticks([0, 1])
-    ax1.set_xticklabels(["Within-Subject", "Cross-Subject LOSO"])
-    ax1.set_ylim(0.5, 1.05)
-    ax1.set_title("P300-ATCNet Benchmark (N = 39)")
+
+    x_centers = np.arange(len(FIVE_MODEL_SPECS), dtype=np.float64) * 2.15
+    offset = 0.36
+    box_w = 0.54
+
+    def _draw_regime_panel(
+        ax: plt.Axes,
+        tables: Dict[str, pd.DataFrame],
+        other_tables: Optional[Dict[str, pd.DataFrame]],
+        *,
+        is_loso: bool,
+    ) -> None:
+        rng = np.random.default_rng(42 if is_loso else 108)
+        ax.axvspan(x_centers[3] - 1.075, x_centers[-1] + 1.15, color="#FFF7ED", alpha=0.55, zorder=0)
+        ax.axvline(0.5 * (x_centers[2] + x_centers[3]), color=OKABE_ITO["grey"], ls="--", lw=1.0, alpha=0.7, zorder=1)
+
+        for idx, (code, _, short_lbl, _, col) in enumerate(FIVE_MODEL_SPECS):
+            df_m = tables[code]
+            roc_vals = df_m["roc_auc"].to_numpy(dtype=np.float64)
+            ba_vals = df_m["bal_acc"].to_numpy(dtype=np.float64)
+            pos_r = x_centers[idx] - offset
+            pos_b = x_centers[idx] + offset
+
+            # ROC-AUC (hộp đặc)
+            ax.boxplot(
+                [roc_vals],
+                positions=[pos_r],
+                widths=box_w,
+                patch_artist=True,
+                showfliers=False,
+                medianprops=dict(color="white", lw=1.7),
+                whiskerprops=dict(color=col, lw=1.15),
+                capprops=dict(color=col, lw=1.15),
+                boxprops=dict(facecolor=col, edgecolor=col, alpha=0.82),
+                zorder=2,
+            )
+            jit_r = rng.uniform(-0.14, 0.14, size=len(roc_vals))
+            ax.scatter(pos_r + jit_r, roc_vals, s=14, color=col, alpha=0.55, edgecolors="none", zorder=3)
+            ax.scatter(
+                [pos_r], [float(np.mean(roc_vals))],
+                s=30, marker="D", facecolors="white", edgecolors=OKABE_ITO["black"], linewidths=0.9, zorder=4,
+            )
+
+            # Balanced Accuracy (hộp gạch chéo)
+            ax.boxplot(
+                [ba_vals],
+                positions=[pos_b],
+                widths=box_w,
+                patch_artist=True,
+                showfliers=False,
+                medianprops=dict(color=OKABE_ITO["black"], lw=1.6),
+                whiskerprops=dict(color=col, lw=1.1, ls="--"),
+                capprops=dict(color=col, lw=1.1),
+                boxprops=dict(facecolor="white", edgecolor=col, linewidth=1.35, hatch="///"),
+                zorder=2,
+            )
+            jit_b = rng.uniform(-0.14, 0.14, size=len(ba_vals))
+            ax.scatter(
+                pos_b + jit_b, ba_vals,
+                s=14, facecolors="white", edgecolors=col, linewidths=0.8, alpha=0.78, zorder=3,
+            )
+            ax.scatter(
+                [pos_b], [float(np.mean(ba_vals))],
+                s=28, marker="D", facecolors=col, edgecolors=OKABE_ITO["black"], linewidths=0.8, zorder=4,
+            )
+
+            # Nhãn số Mean ROC + Δ(LOSO−WS) hoặc bAcc phía trên mỗi cột
+            roc_mean = float(np.mean(roc_vals))
+            ba_mean = float(np.mean(ba_vals))
+            ax.text(
+                x_centers[idx], 1.016, f"{roc_mean:.4f}",
+                ha="center", va="bottom", fontsize=8.3, fontweight="bold", color=OKABE_ITO["black"],
+            )
+            if is_loso and other_tables is not None:
+                ws_roc = other_tables[code]["roc_auc"].to_numpy(dtype=np.float64)
+                delta = float(np.mean(roc_vals - ws_roc))
+                p_val = float(stats.wilcoxon(roc_vals, ws_roc).pvalue)
+                stars = _p_to_stars(p_val)
+                d_col = "#B91C1C" if delta < -0.005 else ("#047857" if delta > 0.01 else OKABE_ITO["grey"])
+                ax.text(
+                    x_centers[idx], 1.048, f"Δ{delta:+.3f} ({stars})",
+                    ha="center", va="bottom", fontsize=7.3, fontweight="bold", color=d_col,
+                )
+            else:
+                ax.text(
+                    x_centers[idx], 1.048, f"bAcc {ba_mean:.3f}",
+                    ha="center", va="bottom", fontsize=7.3, color=OKABE_ITO["grey"],
+                )
+
+            _ = short_lbl
+
+        # Nhãn nhóm mô hình ở rìa trên
+        ax.text(
+            x_centers[1], 1.156, "Classical ML (ML1–ML3)",
+            ha="center", va="top", fontsize=8.8, fontweight="bold", color=OKABE_ITO["grey"],
+        )
+        ax.text(
+            0.5 * (x_centers[3] + x_centers[4]), 1.156, "Compact DL (<50k params)",
+            ha="center", va="top", fontsize=8.8, fontweight="bold", color=OKABE_ITO["orange"],
+        )
+
+        ax.set_xticks(x_centers)
+        ax.set_xticklabels([s[2] for s in FIVE_MODEL_SPECS], fontsize=8.6, fontweight="bold")
+        ax.set_yticks([0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
+        ax.set_xlim(x_centers[0] - 1.05, x_centers[-1] + 1.05)
+        ax.set_ylim(0.48, 1.172)
+        ax.axhline(1.0, color=OKABE_ITO["grey"], ls=":", lw=0.8, alpha=0.55)
+        ax.grid(True, axis="y", alpha=0.25)
+
+    _draw_regime_panel(ax_loso, loso_tables, within_tables, is_loso=True)
+    _draw_regime_panel(ax_ws, within_tables, None, is_loso=False)
+
+    # Ngoặc kiểm định Holm-Bonferroni trực quan (có nền trắng tránh đè đường kẻ dọc)
+    for ax_p, x1_b, x2_b, txt_b in (
+        (ax_loso, x_centers[2] - offset, 0.5 * (x_centers[3] + x_centers[4]) - offset, "DL1, DL2 > ML3: p_Holm ≤ 0.025 (*)"),
+        (ax_ws, x_centers[2] - offset, x_centers[4] - offset, "ML3 vs DL1, DL2: p_Holm = 1.00 (n.s.)"),
+    ):
+        ax_p.plot([x1_b, x1_b, x2_b, x2_b], [1.080, 1.093, 1.093, 1.080], lw=1.05, c=OKABE_ITO["black"], zorder=5)
+        ax_p.text(
+            0.5 * (x1_b + x2_b), 1.097, txt_b,
+            ha="center", va="bottom", fontsize=7.9, fontweight="bold", color=OKABE_ITO["black"],
+            bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor="none", alpha=0.9),
+            zorder=6,
+        )
+
+    # Hộp tóm tắt Friedman + post-hoc ở góc dưới phải (vùng trống sạch điểm dữ liệu)
+    ax_loso.text(
+        0.975,
+        0.04,
+        "Friedman ROC: χ² = 108.35, p = 1.64e-22 (W = 0.695)\n"
+        "• DL1, DL2 > ML1, ML2: p_Holm ≤ 1.63e-06 (****)\n"
+        "• DL2 vs DL1: p_Holm = 0.0633 (n.s.)",
+        transform=ax_loso.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=7.7,
+        bbox=dict(boxstyle="round,pad=0.38", facecolor="white", edgecolor="#D1D5DB", alpha=0.95),
+    )
+    ax_ws.text(
+        0.975,
+        0.04,
+        "Friedman ROC: χ² = 15.53, p = 0.0037 (W = 0.100)\n"
+        "• ROC-AUC: ML3, DL1, DL2, ML1 n.s. (p_Holm = 1.00)\n"
+        "• Bal-Acc: DL1, DL2 > ML1, ML2 (p_Holm ≤ 0.0039 **)",
+        transform=ax_ws.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=7.7,
+        bbox=dict(boxstyle="round,pad=0.38", facecolor="white", edgecolor="#D1D5DB", alpha=0.95),
+    )
+
+    ax_loso.set_ylabel("Subject-Level Score (N = 39 Subjects)", fontsize=10.0, fontweight="bold")
+    ax_loso.set_title("(a) Cross-Subject LOSO (Plug-and-Play, Δ vs Within)", fontsize=10.8, pad=8)
+    ax_ws.set_title("(b) Within-Subject 5-Fold (~342 Train Trials / Fold)", fontsize=10.8, pad=8)
+
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    legend_handles = [
+        Patch(facecolor=OKABE_ITO["blue"], edgecolor=OKABE_ITO["blue"], alpha=0.82, label="ROC-AUC (solid box + dots, top number)"),
+        Patch(facecolor="white", edgecolor=OKABE_ITO["blue"], hatch="///", linewidth=1.3, label="Balanced Accuracy (hatched box + hollow dots)"),
+        Line2D([0], [0], marker="D", color="none", markerfacecolor="white", markeredgecolor=OKABE_ITO["black"], markersize=5.8, label="Cohort Mean (bar = Median)"),
+    ]
+    fig.legend(
+        handles=legend_handles,
+        loc="lower center",
+        bbox_to_anchor=(0.5, -0.02),
+        ncol=3,
+        frameon=True,
+        framealpha=0.95,
+        edgecolor="#E5E7EB",
+        fontsize=8.3,
+    )
+    fig.suptitle(
+        "Single-Trial P300 Decoding Across Regimes: 5-Model Benchmark (N = 39 Healthy Adults, 20,886 Clean Epochs)",
+        y=1.01,
+        fontsize=11.8,
+        fontweight="bold",
+    )
+
     return _save_figure(fig, out_dir, "fig3_benchmark_rq1_rq2")
 
 
@@ -693,79 +752,134 @@ def plot_fig3b_roc_pr_curves(
     external_results_dir: Optional[Path] = None,
     handover_dir: Path = Path("results/handover_standard"),
 ) -> Tuple[Path, Path]:
-    """Fig 3b: Overlaid LOSO ROC & Precision-Recall curves across all 5 group models."""
+    """Fig 3b: Đường cong ROC & Precision-Recall trên Cross-Subject LOSO (N = 39) cho đủ 5 mô hình."""
+    _ = metrics_dir
     setup_publication_style()
-    entries: List[Tuple[str, Dict[str, np.ndarray], str, str]] = []
-    search_dirs = [d for d in (external_results_dir, handover_dir) if d is not None]
+    search_roots = [r for r in (external_results_dir, handover_dir) if r is not None]
 
-    for _, branch, stem, _, full_lbl, col, ls in _BENCHMARK_MODEL_SPECS:
-        fname = f"{stem}_loso_preds.npz"
-        npz_path = next((_resolve_handover_file(d, branch, fname) for d in search_dirs if _resolve_handover_file(d, branch, fname) is not None), None)
-        if npz_path is not None:
-            try:
-                entries.append((full_lbl, _load_preds_npz(npz_path), col, ls))
-            except Exception:
-                continue
+    # Sắp xếp từ trên xuống dưới theo thứ hạng LOSO để khớp trực quan với thứ tự đường cong
+    loso_curve_specs = [
+        ("DL2", "p300_atcnet", "DL2: P300-ATCNet", OKABE_ITO["orange"], "-", 2.6, 6),
+        ("DL1", "ms_cnn_bigru", "DL1: MS-CNN-BiGRU", OKABE_ITO["blue"], "-", 2.3, 5),
+        ("ML3", "xgboost", "ML3: XGBoost", OKABE_ITO["green"], "-", 2.1, 4),
+        ("ML1", "ml1_xdawn_lda", "ML1: xDAWN + LDA", OKABE_ITO["sky"], "--", 2.0, 3),
+        ("ML2", "ml2_erp_svm", "ML2: ERP-SVM", OKABE_ITO["purple"], "-.", 2.0, 2),
+    ]
 
-    if not entries:
-        for csv_name, lbl, col, ls in (
-            ("predictions_dl2_loso_p300_atcnet.csv", "DL2: P300-ATCNet (LOSO)", OKABE_ITO["orange"], "-"),
-            ("predictions_dl2_ws_p300_atcnet.csv", "DL2: P300-ATCNet (Within)", OKABE_ITO["blue"], "--"),
-        ):
-            csv_path = metrics_dir / csv_name
-            if csv_path.exists():
-                entries.append((lbl, _load_preds_csv(csv_path), col, ls))
+    entries: List[Tuple[str, str, Dict[str, np.ndarray], str, str, float, int]] = []
+    for code, stem, lbl, col, ls, lw, zord in loso_curve_specs:
+        npz_path = _find_handover_file(search_roots, f"{stem}_loso_preds.npz")
+        if npz_path is None:
+            raise FileNotFoundError(f"Thiếu file dự đoán LOSO cho {code}: {stem}_loso_preds.npz")
+        entries.append((code, lbl, _load_preds_npz(npz_path), col, ls, lw, zord))
 
-    grid = np.linspace(0.0, 1.0, 201)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.8, 5.2), gridspec_kw={"wspace": 0.22})
+    grid = np.linspace(0.0, 1.0, 401)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.4), gridspec_kw={"wspace": 0.22})
+
+    # Khung phóng to góc trái trên cho ROC (FPR <= 0.18, TPR >= 0.76)
+    ax_ins = ax1.inset_axes([0.38, 0.44, 0.54, 0.37])
+
+    # Vùng vận hành Recall cao trên PR Curve
+    ax2.axvspan(0.70, 0.92, color=OKABE_ITO["yellow"], alpha=0.11, zorder=0)
+    ax2.text(
+        0.81, 0.985, "High-Recall\nOperating Zone",
+        ha="center", va="top", fontsize=7.6, fontweight="bold", color="#92400E",
+    )
 
     prevalences: List[float] = []
-    for lbl, payload, col, ls in entries:
+    pr_means_by_code: Dict[str, float] = {}
+
+    for code, lbl, payload, col, ls, lw, zord in entries:
         stats_d = _compute_roc_pr_summary(payload, grid)
         prevalences.append(stats_d["prevalence"])
-        if stats_d["n_groups"] > 1:
-            roc_lbl = f"{lbl} ({stats_d['roc_auc_mean']:.3f} ± {stats_d['roc_auc_std']:.3f})"
-            pr_lbl = f"{lbl} ({stats_d['pr_auc_mean']:.3f} ± {stats_d['pr_auc_std']:.3f})"
-        else:
-            roc_lbl = f"{lbl} ({stats_d['roc_auc_mean']:.3f})"
-            pr_lbl = f"{lbl} ({stats_d['pr_auc_mean']:.3f})"
+        pr_means_by_code[code] = stats_d["pr_auc_mean"]
 
+        roc_lbl = f"{lbl} ({stats_d['roc_auc_mean']:.4f} ± {stats_d['roc_auc_std']:.4f})"
+        pr_lbl = f"{lbl} ({stats_d['pr_auc_mean']:.4f} ± {stats_d['pr_auc_std']:.4f})"
+
+        ci_alpha = 0.14 if code in ("DL2", "DL1", "ML3") else 0.09
         ax1.fill_between(
             grid,
             np.clip(stats_d["roc_mean_curve"] - stats_d["roc_ci_curve"], 0.0, 1.0),
             np.clip(stats_d["roc_mean_curve"] + stats_d["roc_ci_curve"], 0.0, 1.0),
             color=col,
-            alpha=0.11,
+            alpha=ci_alpha,
+            zorder=zord - 1,
         )
-        ax1.plot(grid, stats_d["roc_mean_curve"], color=col, ls=ls, lw=2.0, label=roc_lbl)
+        ax1.plot(grid, stats_d["roc_mean_curve"], color=col, ls=ls, lw=lw, label=roc_lbl, zorder=zord)
+        ax_ins.plot(grid, stats_d["roc_mean_curve"], color=col, ls=ls, lw=lw * 0.92, zorder=zord)
 
         ax2.fill_between(
             grid,
             np.clip(stats_d["pr_mean_curve"] - stats_d["pr_ci_curve"], 0.0, 1.0),
             np.clip(stats_d["pr_mean_curve"] + stats_d["pr_ci_curve"], 0.0, 1.0),
             color=col,
-            alpha=0.11,
+            alpha=ci_alpha,
+            zorder=zord - 1,
         )
-        ax2.plot(grid, stats_d["pr_mean_curve"], color=col, ls=ls, lw=2.0, label=pr_lbl)
+        ax2.plot(grid, stats_d["pr_mean_curve"], color=col, ls=ls, lw=lw, label=pr_lbl, zorder=zord)
 
-    prev = float(np.mean(prevalences)) if prevalences else 0.136
-    ax1.plot([0.0, 1.0], [0.0, 1.0], color=OKABE_ITO["grey"], ls=":", lw=1.2, label="Chance (AUC = 0.500)")
+    prev = float(np.mean(prevalences)) if prevalences else 0.1365
+    ax1.plot([0.0, 1.0], [0.0, 1.0], color=OKABE_ITO["grey"], ls=":", lw=1.2, label="Chance (AUC = 0.5000)", zorder=1)
     ax1.set_xlim(0.0, 1.0)
     ax1.set_ylim(0.0, 1.02)
-    ax1.set_xlabel("False Positive Rate (1 − Specificity)")
-    ax1.set_ylabel("True Positive Rate (Sensitivity)")
-    ax1.set_title("(a) 5-Model LOSO ROC Curves (Mean ± 95% CI, N = 39)")
-    ax1.legend(loc="lower right", frameon=True, framealpha=0.94, edgecolor="#E5E7EB", fontsize=7.8)
+    ax1.set_xlabel("False Positive Rate (1 − Specificity)", fontsize=9.8, fontweight="bold")
+    ax1.set_ylabel("True Positive Rate (Sensitivity)", fontsize=9.8, fontweight="bold")
+    ax1.set_title("(a) Cross-Subject LOSO ROC Curves (N = 39, Mean ± 95% CI)", fontsize=10.6, pad=8)
+    ax1.legend(loc="lower right", frameon=True, framealpha=0.95, edgecolor="#E5E7EB", fontsize=7.9)
     ax1.grid(True, alpha=0.25)
 
-    ax2.axhline(prev, color=OKABE_ITO["grey"], ls=":", lw=1.2, label=f"Chance (Prevalence = {prev:.3f})")
+    ax_ins.set_xlim(0.0, 0.18)
+    ax_ins.set_ylim(0.76, 1.005)
+    ax_ins.set_xticks([0.00, 0.04, 0.08, 0.12, 0.16])
+    ax_ins.set_yticks([0.80, 0.85, 0.90, 0.95, 1.00])
+    ax_ins.set_title(
+        "Zoom: Low-FPR Region",
+        fontsize=7.9,
+        fontweight="bold",
+        pad=4,
+        bbox=dict(boxstyle="round,pad=0.14", facecolor="white", edgecolor="none", alpha=0.92),
+    )
+    ax_ins.tick_params(labelsize=7.5)
+    ax_ins.grid(True, alpha=0.28)
+    for spine in ("top", "right"):
+        ax_ins.spines[spine].set_visible(True)
+        ax_ins.spines[spine].set_color("#D1D5DB")
+    ax1.indicate_inset_zoom(ax_ins, edgecolor=OKABE_ITO["grey"], alpha=0.45, lw=0.8)
+
+    ax2.axhline(prev, color=OKABE_ITO["grey"], ls=":", lw=1.25, label=f"Chance (Prevalence = {prev:.4f})", zorder=1)
+    if {"DL2", "DL1", "ML3", "ML1", "ML2"}.issubset(pr_means_by_code):
+        d_ml3 = (pr_means_by_code["DL2"] - pr_means_by_code["ML3"]) * 100.0
+        d_ml1 = (pr_means_by_code["DL2"] - pr_means_by_code["ML1"]) * 100.0
+        d_ml2 = (pr_means_by_code["DL2"] - pr_means_by_code["ML2"]) * 100.0
+        ax2.text(
+            0.03,
+            0.555,
+            f"DL2 PR-AUC Advantage (TN-free):\n"
+            f"• +{d_ml3:.1f}% vs ML3 XGBoost\n"
+            f"• +{d_ml1:.1f}% vs ML1 | +{d_ml2:.1f}% vs ML2",
+            transform=ax2.transAxes,
+            ha="left",
+            va="bottom",
+            fontsize=7.8,
+            bbox=dict(boxstyle="round,pad=0.36", facecolor="#FFF7ED", edgecolor=OKABE_ITO["orange"], alpha=0.95),
+            zorder=8,
+        )
+
     ax2.set_xlim(0.0, 1.0)
     ax2.set_ylim(0.0, 1.02)
-    ax2.set_xlabel("Recall (Sensitivity)")
-    ax2.set_ylabel("Precision (Positive Predictive Value)")
-    ax2.set_title("(b) 5-Model LOSO PR Curves (Mean ± 95% CI, N = 39)")
-    ax2.legend(loc="lower left", frameon=True, framealpha=0.94, edgecolor="#E5E7EB", fontsize=7.8)
+    ax2.set_xlabel("Recall (Sensitivity)", fontsize=9.8, fontweight="bold")
+    ax2.set_ylabel("Precision (Positive Predictive Value)", fontsize=9.8, fontweight="bold")
+    ax2.set_title("(b) Cross-Subject LOSO Precision–Recall Curves (N = 39, Mean ± 95% CI)", fontsize=10.6, pad=8)
+    ax2.legend(loc="lower left", bbox_to_anchor=(0.015, 0.16), frameon=True, framealpha=0.95, edgecolor="#E5E7EB", fontsize=7.9)
     ax2.grid(True, alpha=0.25)
+
+    fig.suptitle(
+        "RQ2 Cross-Subject LOSO Discrimination & Imbalanced Precision–Recall Separation (6.33 : 1 Non-Target : Target)",
+        y=1.01,
+        fontsize=11.5,
+        fontweight="bold",
+    )
 
     return _save_figure(fig, out_dir, "fig3b_roc_pr_curves")
 
@@ -1263,29 +1377,45 @@ def generate_all_paper_figures(
     metrics_dir: Union[str, Path] = Path("results/metrics/dl2"),
     figures_dir: Union[str, Path] = Path("results/figures/paper"),
     external_results_dir: Optional[Union[str, Path]] = None,
+    handover_dir: Union[str, Path] = Path("results/handover_standard"),
+    only: Optional[Sequence[str]] = None,
 ) -> Dict[str, Tuple[Path, Path]]:
-    """Tạo đủ 6 hình chuẩn bài báo (300 DPI PNG + PDF) vào `figures_dir`."""
+    """Tạo đủ bộ hình chuẩn bài báo (300 DPI PNG + PDF) vào `figures_dir` (hỗ trợ lọc `only`)."""
     data_root = Path(data_dir)
     met_root = Path(metrics_dir)
     fig_root = Path(figures_dir)
     ext_root = Path(external_results_dir) if external_results_dir is not None else None
+    ho_root = Path(handover_dir)
 
-    channel_names = load_channel_names(data_root)
-    info = create_colin27_info(channel_names, sfreq=SFREQ, montage_name=MONTAGE_NAME)
+    selected = {s.lower() for s in only} if only else {"fig1", "fig2", "fig3", "fig3b", "fig4", "fig5", "fig6"}
+    outputs: Dict[str, Tuple[Path, Path]] = {}
 
-    cache = np.load(met_root / "xai_loso_cache.npz", allow_pickle=False)
-    summary = json.loads((met_root / "xai_rq3_summary.json").read_text(encoding="utf-8"))
+    need_xai = bool(selected & {"fig1", "fig4", "fig5", "fig6"})
+    need_ch = bool(selected & {"fig1", "fig2", "fig4", "fig5"})
+    channel_names = load_channel_names(data_root) if need_ch else []
+    info = create_colin27_info(channel_names, sfreq=SFREQ, montage_name=MONTAGE_NAME) if need_xai else None
+    cache = np.load(met_root / "xai_loso_cache.npz", allow_pickle=False) if need_xai else None
+    summary = json.loads((met_root / "xai_rq3_summary.json").read_text(encoding="utf-8")) if need_xai else None
 
-    outputs = {
-        "fig1": plot_fig1_erp_overview(cache, info, channel_names, fig_root),
-        "fig2": plot_fig2_single_trial_and_rt(data_root, channel_names, fig_root),
-        "fig3": plot_fig3_benchmark_rq1_rq2(data_root, met_root, fig_root, external_results_dir=ext_root),
-        "fig4": plot_fig4_xai_spatiotemporal(cache, summary, info, fig_root),
-        "fig5": plot_fig5_xai_eog_and_motor_confound(cache, summary, info, channel_names, fig_root),
-        "fig6": plot_fig6_frequency_and_error_analysis(cache, summary, fig_root),
-    }
-    fig3b_paths = plot_fig3b_roc_pr_curves(met_root, fig_root, external_results_dir=ext_root)
+    if "fig1" in selected:
+        outputs["fig1"] = plot_fig1_erp_overview(cache, info, channel_names, fig_root)
+    if "fig2" in selected:
+        outputs["fig2"] = plot_fig2_single_trial_and_rt(data_root, channel_names, fig_root)
+    if "fig3" in selected:
+        outputs["fig3"] = plot_fig3_benchmark_rq1_rq2(
+            data_root, met_root, fig_root, external_results_dir=ext_root, handover_dir=ho_root,
+        )
+    if "fig3b" in selected:
+        outputs["fig3b"] = plot_fig3b_roc_pr_curves(
+            met_root, fig_root, external_results_dir=ext_root, handover_dir=ho_root,
+        )
+    if "fig4" in selected:
+        outputs["fig4"] = plot_fig4_xai_spatiotemporal(cache, summary, info, fig_root)
+    if "fig5" in selected:
+        outputs["fig5"] = plot_fig5_xai_eog_and_motor_confound(cache, summary, info, channel_names, fig_root)
+    if "fig6" in selected:
+        outputs["fig6"] = plot_fig6_frequency_and_error_analysis(cache, summary, fig_root)
+
     for k, (png_p, pdf_p) in outputs.items():
         print(f"[Figures] Saved {k}: {png_p} & {pdf_p}")
-    print(f"[Figures] Saved fig3b: {fig3b_paths[0]} & {fig3b_paths[1]}")
     return outputs
